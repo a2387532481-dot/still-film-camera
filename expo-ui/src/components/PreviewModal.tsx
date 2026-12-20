@@ -9,7 +9,7 @@ import { FilmPhoto } from './FilmLook';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'denied' | 'failed';
 
 type Props = {
-  frame: CapturedFrame;
+  frame: CapturedFrame | null;
   visible: boolean;
   saveStatus: SaveStatus;
   onClose: () => void;
@@ -22,19 +22,17 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
   const landscape = width > height;
   const availableWidth = width - insets.left - insets.right - (landscape ? 276 : 48);
   const availableHeight = height - insets.top - insets.bottom - (landscape ? 104 : 210);
-  const aspect = ratioValue(frame.ratio, frame.frameOrientation);
+  const aspect = frame ? ratioValue(frame.ratio, frame.frameOrientation) : 3 / 4;
   const photoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * aspect));
-  const saveLabel = frame.isMock
-    ? '示例画面无法保存'
-    : saveStatus === 'saving' ? '正在保存…'
+  const saveLabel = saveStatus === 'saving' ? '正在保存…'
     : saveStatus === 'saved' ? '重新保存到相册'
     : saveStatus === 'denied' ? '检查相册权限'
     : '保存到相册';
 
-  const saveButton = <Pressable testID="save-to-library" accessibilityRole="button" accessibilityLabel={frame.isMock ? '示例画面无法保存到相册' : saveLabel} disabled={frame.isMock || saveStatus === 'saving'} onPress={onSave} style={({ pressed }) => [styles.saveButton, (frame.isMock || saveStatus === 'saving') && styles.disabled, pressed && { opacity: 0.75 }]}>
-    <Ionicons name={frame.isMock ? 'image-outline' : saveStatus === 'saved' ? 'checkmark-circle-outline' : 'download-outline'} size={18} color={colors.cream} />
+  const saveButton = frame ? <Pressable testID="save-to-library" accessibilityRole="button" accessibilityLabel={saveLabel} disabled={saveStatus === 'saving'} onPress={onSave} style={({ pressed }) => [styles.saveButton, saveStatus === 'saving' && styles.disabled, pressed && { opacity: 0.75 }]}>
+    <Ionicons name={saveStatus === 'saved' ? 'checkmark-circle-outline' : 'download-outline'} size={18} color={colors.cream} />
     <Text numberOfLines={1} style={styles.actionText}>{saveLabel}</Text>
-  </Pressable>;
+  </Pressable> : null;
   const backButton = <Pressable accessibilityRole="button" accessibilityLabel="返回拍摄" onPress={onClose} style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}>
     <Ionicons name="camera-outline" size={18} color={colors.cream} /><Text style={styles.actionText}>返回拍摄</Text>
   </Pressable>;
@@ -45,20 +43,27 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
         <Text style={styles.heading}>照片预览</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭照片预览" onPress={onClose} style={styles.close}><Ionicons name="close" size={23} color={colors.cream} /></Pressable>
       </View>
-      <View style={[styles.content, landscape && styles.landscapeContent]}>
-        <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: aspect }]}>
-          <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
+      {frame ? <>
+        <View style={[styles.content, landscape && styles.landscapeContent]}>
+          <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: aspect }]}>
+            <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
+          </View>
+          <View style={[styles.details, landscape && styles.landscapeDetails]}>
+            <Text style={styles.caption}>{frame.preset.name} · {effectiveRatioLabel(frame.ratio, frame.frameOrientation)}</Text>
+            {saveStatus === 'saved' && <Text style={styles.saved}>已保存到相册</Text>}
+            {saveStatus === 'failed' && <Text style={styles.sample}>保存失败，请检查相册权限</Text>}
+            {Platform.OS === 'web' && <Text style={styles.sample}>网页预览无法保存到设备相册</Text>}
+            {landscape && <View style={styles.landscapeActions}>{saveButton}{backButton}</View>}
+          </View>
         </View>
-        <View style={[styles.details, landscape && styles.landscapeDetails]}>
-          <Text style={styles.caption}>{frame.preset.name} · {effectiveRatioLabel(frame.ratio, frame.frameOrientation)}</Text>
-          {frame.isMock && <Text style={styles.sample}>{frame.number === 0 ? '暂无照片 · 示例画面' : '示例画面'}</Text>}
-          {!frame.isMock && saveStatus === 'saved' && <Text style={styles.saved}>已保存到相册</Text>}
-          {!frame.isMock && saveStatus === 'failed' && <Text style={styles.sample}>保存失败，请检查相册权限</Text>}
-          {!frame.isMock && Platform.OS === 'web' && <Text style={styles.sample}>网页预览无法保存到设备相册</Text>}
-          {landscape && <View style={styles.landscapeActions}>{saveButton}{backButton}</View>}
+        {!landscape && <View style={styles.actions}>{saveButton}{backButton}</View>}
+      </> : <>
+        <View style={styles.emptyState}>
+          <Ionicons name="images-outline" size={32} color={colors.muted} />
+          <Text style={styles.emptyText}>暂无照片</Text>
         </View>
-      </View>
-      {!landscape && <View style={styles.actions}>{saveButton}{backButton}</View>}
+        <View style={styles.actions}>{backButton}</View>
+      </>}
     </SafeAreaView>
   </Modal>;
 }
@@ -76,6 +81,8 @@ const styles = StyleSheet.create({
   caption: { marginTop: 16, fontFamily: mono, fontSize: 12, color: colors.cream, textAlign: 'center' },
   sample: { marginTop: 8, fontSize: 11, color: colors.muted, textAlign: 'center' },
   saved: { marginTop: 8, fontSize: 11, color: colors.amber, textAlign: 'center' },
+  emptyState: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  emptyText: { fontSize: 13, color: colors.muted },
   actions: { gap: 6, marginHorizontal: 24, marginBottom: 6 },
   landscapeActions: { gap: 8, marginTop: 8 },
   saveButton: { minHeight: 42, paddingHorizontal: 16, borderRadius: 15, backgroundColor: '#4a4938', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },

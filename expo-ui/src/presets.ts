@@ -37,8 +37,6 @@ export const filmStyles: Record<string, { tint: string; tintOpacity: number; acc
   '135-half': { tint: '#c56d36', tintOpacity: 0.18, accent: '#b4b998', cardColor: '#38372b' },
 };
 
-export const samplePhoto = require('../assets/sample-landscape.jpg');
-
 export function formatDateStamp(date: Date) {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `'${pad(date.getFullYear() % 100)} ${pad(date.getMonth() + 1)} ${pad(date.getDate())}`;
@@ -46,13 +44,12 @@ export function formatDateStamp(date: Date) {
 
 export type CapturedFrame = {
   adjustments: import('./adjustments').FilmAdjustments;
-  uri?: string;
+  uri: string;
   preset: FilmPreset;
   ratio: AspectRatio;
   frameOrientation: FrameOrientation;
   photoSize?: { width: number; height: number };
   dateStamp: boolean;
   capturedAt: Date;
-  isMock: boolean;
   number: number;
 };

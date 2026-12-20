@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { FilmPreset, filmStyles, samplePhoto } from '../presets';
+import { FilmPreset, filmStyles } from '../presets';
 import { mono } from '../theme';
 import { FilmAdjustments } from '../adjustments';
 
@@ -45,17 +45,17 @@ export function FilmLook({ preset, adjustments, dateStamp, framing = false }: Pr
   );
 }
 
-export function FilmPhoto({ uri, preset, adjustments, dateStamp }: Props & { uri?: string }) {
+export function FilmPhoto({ uri, preset, adjustments, dateStamp }: Props & { uri: string }) {
   return <View style={styles.photo}>
     <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments)]}>
-      <Image source={uri ? { uri } : samplePhoto} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
+      <Image source={{ uri }} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
     </View>
     <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} />
   </View>;
 }
 
 const styles = StyleSheet.create({
-  photo: { flex: 1, overflow: 'hidden', backgroundColor: '#303c39' },
+  photo: { flex: 1, overflow: 'hidden', backgroundColor: '#111311' },
   vignette: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, boxShadow: 'inset 0px 0px 44px 12px #080b10cc' },
   corner: { position: 'absolute', width: 16, height: 16, borderColor: '#f1edda99' },
   topLeft: { top: 15, left: 15, borderTopWidth: 1, borderLeftWidth: 1 },

@@ -1,8 +1,8 @@
 import React, { RefObject, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraType, CameraView } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
-import { AspectRatio, FilmPreset, FrameOrientation, effectiveRatioLabel, ratioValue, samplePhoto } from '../presets';
+import { AspectRatio, FilmPreset, FrameOrientation, effectiveRatioLabel, ratioValue } from '../presets';
 import { colors } from '../theme';
 import { FilmLook, sourceLook } from './FilmLook';
 import { FilmAdjustments } from '../adjustments';
@@ -17,27 +17,32 @@ type Props = {
   facing: CameraType;
   flash: FlashMode;
   live: boolean;
+  checkingPermission: boolean;
   paused: boolean;
   cameraRef: RefObject<CameraView | null>;
   shutterOpacity: Animated.Value;
   onReady: () => void;
   onError: (message: string) => void;
   onPermission: () => void;
+  permissionMessage: string;
   permissionLabel: string;
   busy: boolean;
   landscape?: boolean;
 };
 
-export function Viewfinder({ preset, adjustments, ratio, frameOrientation, dateStamp, facing, flash, live, paused, cameraRef, shutterOpacity, onReady, onError, onPermission, permissionLabel, busy, landscape = false }: Props) {
+export function Viewfinder({
+  preset, adjustments, ratio, frameOrientation, dateStamp, facing, flash,
+  live, checkingPermission, paused, cameraRef, shutterOpacity,
+  onReady, onError, onPermission, permissionMessage, permissionLabel, busy, landscape = false,
+}: Props) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [frameWidth] = useState(() => new Animated.Value(0));
   const [frameHeight] = useState(() => new Animated.Value(0));
   const measured = useRef(false);
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
-    // Measure the center zone so the dock always keeps its own space.
-    const maxHeight = Math.max(1, bounds.height - (landscape ? 44 : 56));
-    const horizontalMargin = landscape ? 28 : 48;
+    const maxHeight = Math.max(1, bounds.height - (landscape ? 24 : 32));
+    const horizontalMargin = landscape ? 28 : 40;
     const aspect = ratioValue(ratio, frameOrientation);
     const targetWidth = Math.min(Math.max(1, bounds.width - horizontalMargin), maxHeight * aspect);
     const duration = measured.current ? 280 : 0;
@@ -54,28 +59,33 @@ export function Viewfinder({ preset, adjustments, ratio, frameOrientation, dateS
     <View style={[styles.frameStage, landscape && styles.landscapeFrameStage]}>
       <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${effectiveRatioLabel(ratio, frameOrientation)}`} style={[styles.frame, { width: frameWidth, height: frameHeight }]}>
         <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments)]}>
-          <Image source={samplePhoto} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, facing === 'front' && { transform: [{ scaleX: -1 }] }]} resizeMode="cover" />
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front'} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </View>
-        <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} framing />
+        {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} framing />}
+        {!live && <View style={styles.placeholder}>
+          {checkingPermission
+            ? <ActivityIndicator color={colors.muted} size="small" />
+            : <>
+              <Ionicons name="camera-outline" size={26} color={colors.muted} />
+              <Text style={styles.placeholderText}>{permissionMessage}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={permissionLabel} disabled={busy} onPress={onPermission} style={({ pressed }) => [styles.permissionButton, pressed && { opacity: 0.7 }]}>
+                <Text style={styles.permissionText}>{permissionLabel}</Text>
+              </Pressable>
+            </>}
+        </View>}
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#fffef7', opacity: shutterOpacity }]} />
       </Animated.View>
-    </View>
-    <View style={[styles.permissionSlot, landscape && styles.landscapePermissionSlot]}>
-      {!live && <Pressable accessibilityRole="button" accessibilityLabel={permissionLabel} disabled={busy} onPress={onPermission} style={({ pressed }) => [styles.permissionButton, pressed && { opacity: 0.6 }]}>
-        <Ionicons name="camera-outline" size={15} color={colors.muted} /><Text style={styles.permissionText}>{permissionLabel}</Text>
-      </Pressable>}
     </View>
   </View>;
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
-  frameStage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 16 },
-  landscapeFrameStage: { paddingTop: 0 },
-  frame: { borderRadius: 4, overflow: 'hidden', backgroundColor: '#303c39' },
-  permissionSlot: { height: 28, alignItems: 'center', justifyContent: 'center' },
-  landscapePermissionSlot: { height: 28 },
-  permissionButton: { minHeight: 28, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  permissionText: { color: colors.muted, fontSize: 11 },
+  frameStage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
+  landscapeFrameStage: { paddingVertical: 0 },
+  frame: { borderRadius: 6, overflow: 'hidden', backgroundColor: '#111311' },
+  placeholder: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20, gap: 12 },
+  placeholderText: { color: colors.muted, fontSize: 12, textAlign: 'center' },
+  permissionButton: { minHeight: 36, paddingHorizontal: 18, borderRadius: 18, backgroundColor: colors.raised, alignItems: 'center', justifyContent: 'center' },
+  permissionText: { color: colors.cream, fontSize: 12, fontWeight: '500' },
 });

@@ -51,15 +51,17 @@ function FilmCamera() {
   const [message, setMessage] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [active, setActive] = useState(AppState.currentState === 'active');
-  const [frame, setFrame] = useState<CapturedFrame>({ preset: presets[0], adjustments: defaultAdjustments(presets[0]), ratio: '4:3', frameOrientation: 'portrait', dateStamp: true, capturedAt: new Date(), isMock: true, number: 0 });
+  const [frame, setFrame] = useState<CapturedFrame | null>(null);
   const cameraRef = useRef<CameraView>(null);
   const captureLock = useRef(false);
+  const autoRequestedRef = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [shutterOpacity] = useState(() => new Animated.Value(0));
   const [shutterScale] = useState(() => new Animated.Value(1));
   const [thumbnailScale] = useState(() => new Animated.Value(1));
   const dateEnabled = wantsDate && preset.supportsDateStamp;
   const live = !!permission?.granted && !cameraError;
+  const checkingPermission = permission === null || requesting;
 
   const showToast = (text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -86,6 +88,13 @@ function FilmCamera() {
     return () => subscription.remove();
   }, [getPermission]);
 
+  React.useEffect(() => {
+    if (!permission || permission.granted || !permission.canAskAgain || autoRequestedRef.current) return;
+    autoRequestedRef.current = true;
+    setRequesting(true);
+    void requestPermission().catch(() => {}).finally(() => setRequesting(false));
+  }, [permission, requestPermission]);
+
   const choosePreset = (next: FilmPreset) => {
     if (captureLock.current) return;
     selectionHaptic();
@@ -107,10 +116,10 @@ function FilmCamera() {
         else await Linking.openSettings();
       } else {
         const result = await requestPermission();
-        if (!result.granted) showToast('相机权限已关闭，可使用示例拍摄');
+        if (!result.granted) showToast('请在系统设置中允许相机权限');
       }
     } catch {
-      showToast('相机暂不可用，可使用示例拍摄');
+      showToast('相机暂不可用');
     } finally {
       setRequesting(false);
     }
@@ -156,7 +165,7 @@ function FilmCamera() {
   };
 
   const takePhoto = async () => {
-    if (captureLock.current || previewVisible || pickerVisible || !active || (live && !cameraReady)) return;
+    if (captureLock.current || previewVisible || pickerVisible || !active || !live || !cameraReady) return;
     captureLock.current = true;
     setBusy(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
@@ -166,23 +175,26 @@ function FilmCamera() {
     ]).start();
     try {
       const capturedAt = new Date();
-      let uri: string | undefined;
-      let photoSize: CapturedFrame['photoSize'];
-      if (live) {
-        if (!cameraRef.current) throw new Error('camera-not-ready');
-        const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
-        if (!photo?.uri) throw new Error('photo-not-returned');
-        uri = photo.uri;
-        photoSize = { width: photo.width, height: photo.height };
-      }
+      if (!cameraRef.current) throw new Error('camera-not-ready');
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
+      if (!photo?.uri) throw new Error('photo-not-returned');
       const number = count + 1;
-      const captured: CapturedFrame = { uri, photoSize, preset, adjustments: { ...adjustments }, ratio, frameOrientation, dateStamp: dateEnabled, capturedAt, isMock: !live, number };
+      const captured: CapturedFrame = {
+        uri: photo.uri,
+        photoSize: { width: photo.width, height: photo.height },
+        preset,
+        adjustments: { ...adjustments },
+        ratio,
+        frameOrientation,
+        dateStamp: dateEnabled,
+        capturedAt,
+        number,
+      };
       setFrame(captured);
       setSaveStatus('idle');
       setCount(number);
       setMessage(null);
-      if (uri) void savePhoto(captured);
-      else showToast('当前为示例预览，开启相机后可保存真实照片');
+      void savePhoto(captured);
       Animated.sequence([
         Animated.spring(thumbnailScale, { toValue: 1.13, speed: 25, bounciness: 5, useNativeDriver: useNativeAnimations }),
         Animated.spring(thumbnailScale, { toValue: 1, speed: 20, bounciness: 4, useNativeDriver: useNativeAnimations }),
@@ -196,7 +208,8 @@ function FilmCamera() {
     }
   };
 
-  const permissionLabel = requesting ? '正在打开…' : cameraError ? '重试相机' : permission && !permission.canAskAgain && !permission.granted ? '打开设置' : '开启相机';
+  const permissionMessage = cameraError ? '相机暂不可用' : '需要相机权限才能拍摄';
+  const permissionLabel = cameraError ? '重试' : permission && !permission.canAskAgain && !permission.granted ? '前往设置' : '允许相机权限';
   const openPreview = () => {
     selectionHaptic();
     setCameraReady(false);
@@ -221,15 +234,15 @@ function FilmCamera() {
   </Animated.View>;
   const shutterRow = <View testID="shutter-row" style={[styles.shutterRow, compact && styles.compactShutterRow, landscape && styles.landscapeShutterRow]}>
     <Animated.View style={[styles.shutterSlot, { transform: [{ scale: thumbnailScale }] }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={count ? `打开最近拍摄的照片，第${count}张` : '打开示例照片预览'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, landscape && styles.landscapeThumbnail, pressed && { opacity: 0.65 }]}>
-        <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} />
+      <Pressable accessibilityRole="button" accessibilityLabel={count ? `打开最近拍摄的照片，第${count}张` : '打开照片预览'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, landscape && styles.landscapeThumbnail, pressed && { opacity: 0.65 }]}>
+        {frame ? <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} /> : <View style={styles.emptyThumb}><Ionicons name="images-outline" size={20} color={colors.muted} /></View>}
         {count > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>}
       </Pressable>
     </Animated.View>
     <Animated.View style={[styles.shutterSlot, { transform: [{ scale: shutterScale }] }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={live ? '拍摄照片' : '拍摄示例照片'} accessibilityState={{ disabled: busy || (live && !cameraReady), busy }} disabled={busy || (live && !cameraReady)} onPress={() => { void takePhoto(); }}
+      <Pressable accessibilityRole="button" accessibilityLabel="拍摄照片" accessibilityState={{ disabled: busy || !live || !cameraReady, busy }} disabled={busy || !live || !cameraReady} onPress={() => { void takePhoto(); }}
         onPressIn={() => Animated.spring(shutterScale, { toValue: 0.94, useNativeDriver: useNativeAnimations, speed: 35 }).start()}
-        onPressOut={() => Animated.spring(shutterScale, { toValue: 1, useNativeDriver: useNativeAnimations, speed: 20 }).start()} style={[styles.shutterOuter, landscape && styles.landscapeShutterOuter]}>
+        onPressOut={() => Animated.spring(shutterScale, { toValue: 1, useNativeDriver: useNativeAnimations, speed: 20 }).start()} style={[styles.shutterOuter, landscape && styles.landscapeShutterOuter, (!live || !cameraReady) && styles.shutterDisabled]}>
         <View style={styles.shutterInner}>{busy && <ActivityIndicator color="#6b705e" size="small" />}</View>
       </Pressable>
     </Animated.View>
@@ -248,10 +261,10 @@ function FilmCamera() {
       <View style={styles.viewfinderColumn}>
         {!landscape && topBar}
         <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
-          facing={facing} flash={flash} live={live} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
+          facing={facing} flash={flash} live={live} checkingPermission={checkingPermission} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
           onReady={() => setCameraReady(true)}
-          onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用，可使用示例拍摄'); }}
-          onPermission={() => { void enableCamera(); }} permissionLabel={permissionLabel} busy={busy || requesting} />
+          onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用'); }}
+          onPermission={() => { void enableCamera(); }} permissionMessage={permissionMessage} permissionLabel={permissionLabel} busy={busy || requesting} />
       </View>
       {landscape
         ? <View style={[styles.landscapeRail, { width: railWidth }]}>
@@ -265,7 +278,7 @@ function FilmCamera() {
         </View>}
       {message && <View pointerEvents="none" style={[styles.toast, landscape && styles.landscapeToast]}><Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.toastText}>{message}</Text></View>}
     </View>
-    <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { void savePhoto(frame); }} />
+    <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { if (frame) void savePhoto(frame); }} />
     <CameraPickerModal visible={pickerVisible} selected={preset} onSelect={choosePreset} onClose={() => setPickerVisible(false)} />
   </SafeAreaView>;
 }
@@ -287,11 +300,13 @@ const styles = StyleSheet.create({
   shutterRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, height: 100, marginTop: 8 },
   shutterSlot: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   landscapeShutterRow: { height: 78, marginTop: 0, paddingHorizontal: 4 },
-  thumbnailButton: { width: 48, height: 48, borderRadius: 12, padding: 3, backgroundColor: '#4a5042', overflow: 'hidden' },
+  thumbnailButton: { width: 48, height: 48, borderRadius: 12, padding: 3, backgroundColor: '#282c27', overflow: 'hidden' },
+  emptyThumb: { flex: 1, borderRadius: 9, backgroundColor: '#191c19', alignItems: 'center', justifyContent: 'center' },
   landscapeThumbnail: { width: 38, height: 38, borderRadius: 10 },
   countBadge: { position: 'absolute', bottom: 2, right: 2, borderRadius: 5, paddingVertical: 2, paddingHorizontal: 4, backgroundColor: '#191c19cc' },
   countText: { color: colors.cream, fontFamily: mono, fontSize: 8 },
   shutterOuter: { width: 80, height: 80, borderRadius: 40, borderWidth: 2, borderColor: '#c3c6b6', padding: 5, backgroundColor: '#171b15', boxShadow: '0px 4px 10px #00000040' },
+  shutterDisabled: { opacity: 0.45 },
   landscapeShutterOuter: { width: 58, height: 58, borderRadius: 29, padding: 4 },
   shutterInner: { flex: 1, borderRadius: 35, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream, borderWidth: 2, borderTopColor: '#fffbea', borderLeftColor: '#f6f3df', borderRightColor: '#c0beaa', borderBottomColor: '#a5a891' },
   cameraButton: { width: '100%', maxWidth: 94, height: 64, gap: 8, alignItems: 'center', justifyContent: 'center' },
