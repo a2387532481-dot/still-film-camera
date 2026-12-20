@@ -5,11 +5,12 @@ import {
 } from 'react-native';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { CapturedFrame, FilmPreset, AspectRatio, formatDateStamp, presets, ratios } from './src/presets';
+import { CapturedFrame, FilmPreset, AspectRatio, FrameOrientation, effectiveRatioLabel, formatDateStamp, presets, ratios } from './src/presets';
 import { colors, mono } from './src/theme';
 import { TopBar, FlashMode } from './src/components/TopBar';
 import { Viewfinder } from './src/components/Viewfinder';
@@ -33,6 +34,7 @@ function FilmCamera() {
   const compact = !landscape && height < 700;
   const railWidth = width < 620 ? 204 : 236;
   const [ratio, setRatio] = useState<AspectRatio>('4:3');
+  const [frameOrientation, setFrameOrientation] = useState<FrameOrientation>('portrait');
   const [flash, setFlash] = useState<FlashMode>('auto');
   const [wantsDate, setWantsDate] = useState(true);
   const [facing, setFacing] = useState<CameraType>('back');
@@ -45,7 +47,7 @@ function FilmCamera() {
   const [message, setMessage] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [active, setActive] = useState(AppState.currentState === 'active');
-  const [frame, setFrame] = useState<CapturedFrame>({ preset: presets[0], adjustments: defaultAdjustments(presets[0]), ratio: '4:3', dateStamp: true, capturedAt: new Date(), isMock: true, number: 0 });
+  const [frame, setFrame] = useState<CapturedFrame>({ preset: presets[0], adjustments: defaultAdjustments(presets[0]), ratio: '4:3', frameOrientation: 'portrait', dateStamp: true, capturedAt: new Date(), isMock: true, number: 0 });
   const cameraRef = useRef<CameraView>(null);
   const captureLock = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -103,7 +105,9 @@ function FilmCamera() {
     }
   };
 
-  const savePhoto = async (uri: string) => {
+  const savePhoto = async (captured: CapturedFrame) => {
+    const { uri, photoSize } = captured;
+    if (!uri) return;
     if (Platform.OS === 'web') {
       showToast('网页预览无法保存到设备相册');
       return;
@@ -116,7 +120,22 @@ function FilmCamera() {
         showToast('请在系统设置中允许相册权限');
         return;
       }
-      await MediaLibrary.saveToLibraryAsync(uri);
+      let saveUri = uri;
+      try {
+        if (!photoSize) throw new Error('photo dimensions unavailable');
+        const [unitWidth, unitHeight] = effectiveRatioLabel(captured.ratio, captured.frameOrientation).split(':').map(Number);
+        const scale = Math.floor(Math.min(photoSize.width / unitWidth, photoSize.height / unitHeight));
+        if (scale < 1) throw new Error('photo too small to crop');
+        const width = unitWidth * scale;
+        const height = unitHeight * scale;
+        const cropped = await ImageManipulator.manipulateAsync(uri, [{ crop: {
+          originX: Math.floor((photoSize.width - width) / 2), originY: Math.floor((photoSize.height - height) / 2), width, height,
+        } }], { compress: 0.95, format: ImageManipulator.SaveFormat.JPEG });
+        saveUri = cropped.uri;
+      } catch (error) {
+        console.warn('Photo crop failed; saving original', error);
+      }
+      await MediaLibrary.saveToLibraryAsync(saveUri);
       setSaveStatus('saved');
       showToast('已保存到相册');
     } catch {
@@ -137,18 +156,21 @@ function FilmCamera() {
     try {
       const capturedAt = new Date();
       let uri: string | undefined;
+      let photoSize: CapturedFrame['photoSize'];
       if (live) {
         if (!cameraRef.current) throw new Error('camera-not-ready');
         const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
         if (!photo?.uri) throw new Error('photo-not-returned');
         uri = photo.uri;
+        photoSize = { width: photo.width, height: photo.height };
       }
       const number = count + 1;
-      setFrame({ uri, preset, adjustments: { ...adjustments }, ratio, dateStamp: dateEnabled, capturedAt, isMock: !live, number });
+      const captured: CapturedFrame = { uri, photoSize, preset, adjustments: { ...adjustments }, ratio, frameOrientation, dateStamp: dateEnabled, capturedAt, isMock: !live, number };
+      setFrame(captured);
       setSaveStatus('idle');
       setCount(number);
       setMessage(null);
-      if (uri) void savePhoto(uri);
+      if (uri) void savePhoto(captured);
       else showToast('当前为示例预览，开启相机后可保存真实照片');
       Animated.sequence([
         Animated.spring(thumbnailScale, { toValue: 1.13, speed: 25, bounciness: 5, useNativeDriver: useNativeAnimations }),
@@ -169,9 +191,10 @@ function FilmCamera() {
     setCameraReady(false);
     setPreviewVisible(true);
   };
-  const topBar = <TopBar preset={preset} ratio={ratio} flash={flash} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
+  const topBar = <TopBar preset={preset} ratio={ratio} frameOrientation={frameOrientation} flash={flash} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
     adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
     onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
+    onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); }}
     onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }}
     onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
     onFlip={() => { selectionHaptic(); setCameraReady(false); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
@@ -203,7 +226,7 @@ function FilmCamera() {
     <View style={[styles.cameraBody, landscape && { maxWidth: '100%', flexDirection: 'row' }]}>
       <View style={styles.viewfinderColumn}>
         {!landscape && topBar}
-        <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
+        <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
           facing={facing} flash={flash} live={live} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
           onReady={() => setCameraReady(true)}
           onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用，可使用示例拍摄'); }}
@@ -221,7 +244,7 @@ function FilmCamera() {
         </View>}
       {message && <View pointerEvents="none" style={[styles.toast, landscape && styles.landscapeToast]}><Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.toastText}>{message}</Text></View>}
     </View>
-    <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { if (frame.uri) void savePhoto(frame.uri); }} />
+    <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { void savePhoto(frame); }} />
   </SafeAreaView>;
 }
 

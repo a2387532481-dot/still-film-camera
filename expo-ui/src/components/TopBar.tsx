@@ -1,7 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AspectRatio, FilmPreset } from '../presets';
+import { AspectRatio, FilmPreset, FrameOrientation, effectiveRatioLabel } from '../presets';
 import { colors, mono } from '../theme';
 
 export type FlashMode = 'auto' | 'on' | 'off';
@@ -9,6 +9,7 @@ export type FlashMode = 'auto' | 'on' | 'off';
 type Props = {
   preset: FilmPreset;
   ratio: AspectRatio;
+  frameOrientation: FrameOrientation;
   flash: FlashMode;
   dateStamp: boolean;
   disabled: boolean;
@@ -16,6 +17,7 @@ type Props = {
   landscape?: boolean;
   onAdjust: () => void;
   onRatio: () => void;
+  onRotate: () => void;
   onFlash: () => void;
   onDate: () => void;
   onFlip: () => void;
@@ -23,9 +25,11 @@ type Props = {
 
 const flashLabel: Record<FlashMode, string> = { auto: '自动', on: '开启', off: '关闭' };
 
-export function TopBar({ preset, ratio, flash, dateStamp, disabled, adjustmentsVisible, landscape = false, onAdjust, onRatio, onFlash, onDate, onFlip }: Props) {
+export function TopBar({ preset, ratio, frameOrientation, flash, dateStamp, disabled, adjustmentsVisible, landscape = false, onAdjust, onRatio, onRotate, onFlash, onDate, onFlip }: Props) {
+  const effectiveRatio = effectiveRatioLabel(ratio, frameOrientation);
   const controls = <View style={[styles.controls, landscape && styles.landscapeControls]}>
-    <Control label={ratio} accessibilityLabel={`画幅比例 ${ratio}，切换画幅比例`} onPress={onRatio} disabled={disabled} pill landscape={landscape} />
+    <Control label={effectiveRatio} accessibilityLabel={`画幅比例 ${effectiveRatio}，切换画幅比例`} onPress={onRatio} disabled={disabled} pill landscape={landscape} />
+    <Control icon="sync-outline" caption="90°" accessibilityLabel="90度旋转画幅方向" onPress={onRotate} disabled={disabled || ratio === '1:1'} landscape={landscape} />
     <Control icon={flash === 'off' ? 'flash-off-outline' : 'flash-outline'} label={flashLabel[flash]} accessibilityLabel={`闪光灯${flashLabel[flash]}，切换闪光灯模式`} onPress={onFlash} disabled={disabled} active={flash !== 'off'} landscape={landscape} />
     <Control icon="calendar-outline" accessibilityLabel={preset.supportsDateStamp ? `日期水印${dateStamp ? '开启' : '关闭'}` : `${preset.name}不支持日期水印`} onPress={onDate} disabled={disabled || !preset.supportsDateStamp} active={dateStamp} toggle={dateStamp} caption="日期" landscape={landscape} />
     <Control icon="camera-reverse-outline" accessibilityLabel="翻转前后摄像头" onPress={onFlip} disabled={disabled} caption="翻转" landscape={landscape} />
@@ -73,8 +77,8 @@ const styles = StyleSheet.create({
   control: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, height: 44, paddingHorizontal: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 1, borderRadius: 12, overflow: 'hidden' },
   landscapeControl: { minWidth: 32, height: 44, paddingHorizontal: 2, flexDirection: 'column', gap: 2, borderRadius: 10 },
   pill: { minWidth: 0, backgroundColor: colors.raised, marginRight: 1 },
-  controlText: { color: colors.cream, fontSize: 8, fontFamily: mono },
-  caption: { color: colors.muted, fontSize: 7, lineHeight: 9 },
+  controlText: { color: colors.cream, fontSize: 11, fontFamily: mono },
+  caption: { color: colors.muted, fontSize: 8, lineHeight: 10 },
   iconWrap: { flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   toggleDot: { position: 'absolute', width: 3, height: 3, borderRadius: 2, right: 7, top: 6, backgroundColor: colors.amber },
   disabled: { opacity: 0.3 },

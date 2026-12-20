@@ -3,6 +3,10 @@ import Metal
 import MetalKit
 import UIKit
 
+enum FrameOrientation: String, Codable {
+    case portrait, landscape
+}
+
 /// 传递给 Metal Shader 的均匀参数结构体（内存布局需与 FilmShaders.metal 完全一致）
 /// Eight 32-bit scalars followed by one 8-byte-aligned SIMD2: 40-byte size/stride, alignment 8.
 struct FilmParams {
@@ -90,7 +94,7 @@ final class FilmCameraEngine: NSObject {
     private var currentPresetID: String?
     private var currentAspectRatio: CameraPreset.AspectRatio = .fourByThree
     private var aspectRatioOverride: CameraPreset.AspectRatio?
-    private var isLandscapeOrientation = false
+    private var frameOrientation: FrameOrientation = .portrait
     private var captureOrientation: AVCaptureVideoOrientation = .portrait
 
     /// Called on the main thread so the host can fit its preview to the effective crop.
@@ -195,14 +199,28 @@ final class FilmCameraEngine: NSObject {
         if let texture = currentCameraTexture {
             storedParams.aspectScale = Self.aspectScale(
                 sourceWidth: texture.width, sourceHeight: texture.height,
-                outputAspect: Self.outputAspect(ratio, landscape: isLandscapeOrientation)
+                outputAspect: Self.outputAspect(ratio, landscape: frameOrientation == .landscape)
             )
         }
         textureLock.unlock()
         notifyAspectRatioChange(ratio)
     }
 
-    /// Rotate both camera outputs and switch the selected crop to match the interface.
+    /// Select the crop independently of the physical interface orientation.
+    func setFrameOrientation(_ orientation: FrameOrientation) {
+        textureLock.lock()
+        frameOrientation = orientation
+        let ratio = currentAspectRatio
+        if let texture = currentCameraTexture {
+            storedParams.aspectScale = Self.aspectScale(
+                sourceWidth: texture.width, sourceHeight: texture.height,
+                outputAspect: Self.outputAspect(ratio, landscape: orientation == .landscape)
+            )
+        }
+        textureLock.unlock()
+    }
+
+    /// Keep camera pixels upright as the interface rotates, without changing the crop.
     func setInterfaceOrientation(_ orientation: UIInterfaceOrientation) {
         let videoOrientation: AVCaptureVideoOrientation
         switch orientation {
@@ -211,23 +229,11 @@ final class FilmCameraEngine: NSObject {
         default: videoOrientation = .portrait
         }
 
-        textureLock.lock()
-        isLandscapeOrientation = orientation.isLandscape
-        let ratio = currentAspectRatio
-        if let texture = currentCameraTexture {
-            storedParams.aspectScale = Self.aspectScale(
-                sourceWidth: texture.width, sourceHeight: texture.height,
-                outputAspect: Self.outputAspect(ratio, landscape: isLandscapeOrientation)
-            )
-        }
-        textureLock.unlock()
-
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.captureOrientation = videoOrientation
             self.updateCaptureConnections()
         }
-        notifyAspectRatioChange(ratio)
     }
 
     private func updateCaptureConnections() {
@@ -278,7 +284,7 @@ final class FilmCameraEngine: NSObject {
         if let texture = currentCameraTexture {
             storedParams.aspectScale = Self.aspectScale(
                 sourceWidth: texture.width, sourceHeight: texture.height,
-                outputAspect: Self.outputAspect(effectiveRatio, landscape: isLandscapeOrientation)
+                outputAspect: Self.outputAspect(effectiveRatio, landscape: frameOrientation == .landscape)
             )
         }
         textureLock.unlock()
@@ -327,7 +333,7 @@ final class FilmCameraEngine: NSObject {
         }
         photoCaptureState = PhotoCaptureState(
             uniqueID: settings.uniqueID, params: storedParams, lutTexture: currentLUTTexture,
-            outputAspect: Double(Self.outputAspect(currentAspectRatio, landscape: isLandscapeOrientation)),
+            outputAspect: Double(Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape)),
             completion: completion
         )
         textureLock.unlock()
@@ -540,7 +546,7 @@ extension FilmCameraEngine: MTKViewDelegate {
         let lutTex = currentLUTTexture
         var frameParams = storedParams
         let ratio = currentAspectRatio
-        let landscape = isLandscapeOrientation
+        let landscape = frameOrientation == .landscape
         textureLock.unlock()
 
         guard let cameraTex else { return }

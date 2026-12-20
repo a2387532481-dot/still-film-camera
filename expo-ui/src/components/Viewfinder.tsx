@@ -2,7 +2,7 @@ import React, { RefObject, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraType, CameraView } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
-import { AspectRatio, FilmPreset, ratioValue, samplePhoto } from '../presets';
+import { AspectRatio, FilmPreset, FrameOrientation, effectiveRatioLabel, ratioValue, samplePhoto } from '../presets';
 import { colors } from '../theme';
 import { FilmLook, sourceLook } from './FilmLook';
 import { FilmAdjustments } from '../adjustments';
@@ -12,6 +12,7 @@ type Props = {
   preset: FilmPreset;
   adjustments: FilmAdjustments;
   ratio: AspectRatio;
+  frameOrientation: FrameOrientation;
   dateStamp?: string;
   facing: CameraType;
   flash: FlashMode;
@@ -27,7 +28,7 @@ type Props = {
   landscape?: boolean;
 };
 
-export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flash, live, paused, cameraRef, shutterOpacity, onReady, onError, onPermission, permissionLabel, busy, landscape = false }: Props) {
+export function Viewfinder({ preset, adjustments, ratio, frameOrientation, dateStamp, facing, flash, live, paused, cameraRef, shutterOpacity, onReady, onError, onPermission, permissionLabel, busy, landscape = false }: Props) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [frameWidth] = useState(() => new Animated.Value(0));
   const [frameHeight] = useState(() => new Animated.Value(0));
@@ -37,20 +38,21 @@ export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flas
     // Measure the center zone so the dock always keeps its own space.
     const maxHeight = Math.max(1, bounds.height - (landscape ? 34 : 80));
     const horizontalMargin = landscape ? 28 : 48;
-    const targetWidth = Math.min(Math.max(1, bounds.width - horizontalMargin), maxHeight * ratioValue(ratio));
+    const aspect = ratioValue(ratio, frameOrientation);
+    const targetWidth = Math.min(Math.max(1, bounds.width - horizontalMargin), maxHeight * aspect);
     const duration = measured.current ? 280 : 0;
     measured.current = true;
     const animation = Animated.parallel([
       Animated.timing(frameWidth, { toValue: targetWidth, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
-      Animated.timing(frameHeight, { toValue: targetWidth / ratioValue(ratio), duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
+      Animated.timing(frameHeight, { toValue: targetWidth / aspect, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [ratio, bounds, frameWidth, frameHeight, landscape]);
+  }, [ratio, frameOrientation, bounds, frameWidth, frameHeight, landscape]);
 
   return <View style={styles.container} onLayout={({ nativeEvent: { layout } }) => setBounds({ width: layout.width, height: layout.height })}>
     <View style={[styles.frameStage, landscape && styles.landscapeFrameStage]}>
-      <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${ratio}`} style={[styles.frame, { width: frameWidth, height: frameHeight }]}>
+      <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${effectiveRatioLabel(ratio, frameOrientation)}`} style={[styles.frame, { width: frameWidth, height: frameHeight }]}>
         <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments)]}>
           <Image source={samplePhoto} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, facing === 'front' && { transform: [{ scaleX: -1 }] }]} resizeMode="cover" />
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front'} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}

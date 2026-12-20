@@ -1,6 +1,7 @@
 import data from './data/presets.json';
 
 export type AspectRatio = '16:9' | '4:3' | '1:1';
+export type FrameOrientation = 'portrait' | 'landscape';
 export type FilmPreset = {
   id: string;
   name: string;
@@ -19,9 +20,13 @@ export type FilmPreset = {
 
 export const presets = data as FilmPreset[];
 export const ratios: AspectRatio[] = ['16:9', '4:3', '1:1'];
-export const ratioValue = (ratio: AspectRatio) => {
+export const effectiveRatioLabel = (ratio: AspectRatio, orientation: FrameOrientation) => {
+  const parts = ratio.split(':');
+  return orientation === 'portrait' ? parts.reverse().join(':') : ratio;
+};
+export const ratioValue = (ratio: AspectRatio, orientation: FrameOrientation) => {
   const [width, height] = ratio.split(':').map(Number);
-  return width / height;
+  return orientation === 'portrait' ? height / width : width / height;
 };
 
 export const filmStyles: Record<string, { tint: string; tintOpacity: number; accent: string; cardColor: string }> = {
@@ -44,6 +49,8 @@ export type CapturedFrame = {
   uri?: string;
   preset: FilmPreset;
   ratio: AspectRatio;
+  frameOrientation: FrameOrientation;
+  photoSize?: { width: number; height: number };
   dateStamp: boolean;
   capturedAt: Date;
   isMock: boolean;

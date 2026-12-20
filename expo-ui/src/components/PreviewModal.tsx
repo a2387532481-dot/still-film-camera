@@ -2,7 +2,7 @@ import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CapturedFrame, formatDateStamp, ratioValue } from '../presets';
+import { CapturedFrame, effectiveRatioLabel, formatDateStamp, ratioValue } from '../presets';
 import { colors, mono } from '../theme';
 import { FilmPhoto } from './FilmLook';
 
@@ -22,7 +22,8 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
   const landscape = width > height;
   const availableWidth = width - insets.left - insets.right - (landscape ? 276 : 48);
   const availableHeight = height - insets.top - insets.bottom - (landscape ? 104 : 210);
-  const photoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * ratioValue(frame.ratio)));
+  const aspect = ratioValue(frame.ratio, frame.frameOrientation);
+  const photoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * aspect));
   const saveLabel = frame.isMock
     ? '示例画面无法保存'
     : saveStatus === 'saving' ? '正在保存…'
@@ -45,11 +46,11 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
         <Pressable accessibilityRole="button" accessibilityLabel="关闭照片预览" onPress={onClose} style={styles.close}><Ionicons name="close" size={23} color={colors.cream} /></Pressable>
       </View>
       <View style={[styles.content, landscape && styles.landscapeContent]}>
-        <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: ratioValue(frame.ratio) }]}>
+        <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: aspect }]}>
           <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
         </View>
         <View style={[styles.details, landscape && styles.landscapeDetails]}>
-          <Text style={styles.caption}>{frame.preset.name} · {frame.ratio}</Text>
+          <Text style={styles.caption}>{frame.preset.name} · {effectiveRatioLabel(frame.ratio, frame.frameOrientation)}</Text>
           {frame.isMock && <Text style={styles.sample}>{frame.number === 0 ? '暂无照片 · 示例画面' : '示例画面'}</Text>}
           {!frame.isMock && saveStatus === 'saved' && <Text style={styles.saved}>已保存到相册</Text>}
           {!frame.isMock && saveStatus === 'failed' && <Text style={styles.sample}>保存失败，请检查相册权限</Text>}

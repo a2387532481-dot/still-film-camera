@@ -20,6 +20,7 @@ final class CameraViewController: UIViewController {
     private var selectedPresetIndex = 0
     private let cameraNameLabel = UILabel()
     private let ratioButton = UIButton(type: .system)
+    private let rotateButton = UIButton(type: .system)
     private let adjustButton = UIButton(type: .system)
     private let dockContent = UIView()
     private let adjustmentPanel = UIStackView()
@@ -50,6 +51,7 @@ final class CameraViewController: UIViewController {
     private let adjustmentMaximums: [Float] = [1, 1, 0.15, 1]
     private let captureRatios: [CameraPreset.AspectRatio] = [.sixteenByNine, .fourByThree, .oneByOne]
     private var selectedAspectRatio: CameraPreset.AspectRatio = .fourByThree
+    private var frameOrientation: FrameOrientation = .portrait
 
     private let shutterButton: UIButton = {
         let btn = UIButton(type: .system)
@@ -153,6 +155,8 @@ final class CameraViewController: UIViewController {
         updateViewfinderRatio(selectedAspectRatio, animated: false)
         shutterButton.isEnabled = engine != nil
         ratioButton.isEnabled = engine != nil
+        rotateButton.isEnabled = engine != nil && selectedAspectRatio != .oneByOne
+        rotateButton.alpha = rotateButton.isEnabled ? 1 : 0.3
         adjustButton.isEnabled = engine != nil
         selectPreset(at: 0, animated: false)
         shutterFeedback.prepare()
@@ -240,6 +244,15 @@ final class CameraViewController: UIViewController {
         ratioButton.accessibilityHint = "切换 16:9、4:3 和 1:1 画幅"
         ratioButton.addTarget(self, action: #selector(didTapRatio), for: .touchUpInside)
         view.addSubview(ratioButton)
+        rotateButton.translatesAutoresizingMaskIntoConstraints = false
+        rotateButton.setTitle("旋转", for: .normal)
+        rotateButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        rotateButton.setTitleColor(.white, for: .normal)
+        rotateButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
+        rotateButton.layer.cornerRadius = 14
+        rotateButton.accessibilityLabel = "90度旋转画幅方向"
+        rotateButton.addTarget(self, action: #selector(didTapRotate), for: .touchUpInside)
+        view.addSubview(rotateButton)
         adjustButton.translatesAutoresizingMaskIntoConstraints = false
         adjustButton.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal)
         adjustButton.tintColor = .white
@@ -251,7 +264,11 @@ final class CameraViewController: UIViewController {
         view.addSubview(adjustButton)
         NSLayoutConstraint.activate([
             ratioButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            ratioButton.trailingAnchor.constraint(equalTo: adjustButton.leadingAnchor, constant: -8),
+            ratioButton.trailingAnchor.constraint(equalTo: rotateButton.leadingAnchor, constant: -8),
+            rotateButton.trailingAnchor.constraint(equalTo: adjustButton.leadingAnchor, constant: -8),
+            rotateButton.centerYAnchor.constraint(equalTo: ratioButton.centerYAnchor),
+            rotateButton.widthAnchor.constraint(equalToConstant: 44),
+            rotateButton.heightAnchor.constraint(equalToConstant: 44),
             adjustButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
             adjustButton.centerYAnchor.constraint(equalTo: ratioButton.centerYAnchor),
             adjustButton.widthAnchor.constraint(equalToConstant: 44),
@@ -301,18 +318,30 @@ final class CameraViewController: UIViewController {
         engine?.setAspectRatio(captureRatios[(index + 1) % captureRatios.count])
     }
 
+    @objc private func didTapRotate() {
+        guard selectedAspectRatio != .oneByOne else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        frameOrientation = frameOrientation == .portrait ? .landscape : .portrait
+        engine?.setFrameOrientation(frameOrientation)
+        updateViewfinderRatio(selectedAspectRatio, animated: true)
+    }
+
     private func updateViewfinderRatio(_ ratio: CameraPreset.AspectRatio, animated: Bool) {
-        guard selectedAspectRatio != ratio || viewfinderAspectConstraint == nil || viewfinderAspectIsLandscape != isLandscapeLayout else { return }
+        let landscapeFrame = frameOrientation == .landscape
+        guard selectedAspectRatio != ratio || viewfinderAspectConstraint == nil || viewfinderAspectIsLandscape != landscapeFrame else { return }
         if animated { view.layoutIfNeeded() }
         selectedAspectRatio = ratio
-        ratioButton.setTitle(ratio.rawValue, for: .normal)
-        ratioButton.accessibilityLabel = "画幅比例 \(ratio.rawValue)"
+        let label = landscapeFrame ? ratio.rawValue : ratio.rawValue.split(separator: ":").reversed().joined(separator: ":")
+        ratioButton.setTitle(label, for: .normal)
+        ratioButton.accessibilityLabel = "画幅比例 \(label)"
+        rotateButton.isEnabled = engine != nil && ratio != .oneByOne
+        rotateButton.alpha = rotateButton.isEnabled ? 1 : 0.3
         // Constraint multipliers are immutable; replace the previous ratio constraint.
         viewfinderAspectConstraint?.isActive = false
-        viewfinderAspectIsLandscape = isLandscapeLayout
+        viewfinderAspectIsLandscape = landscapeFrame
         let constraint = mtkView.widthAnchor.constraint(
             equalTo: mtkView.heightAnchor,
-            multiplier: CGFloat(isLandscapeLayout ? ratio.widthToHeight : ratio.portraitWidthToHeight)
+            multiplier: CGFloat(landscapeFrame ? ratio.widthToHeight : ratio.portraitWidthToHeight)
         )
         viewfinderAspectConstraint = constraint
         constraint.isActive = true

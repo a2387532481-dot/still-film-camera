@@ -18,7 +18,7 @@ struct CameraPreset: Codable, Equatable, Identifiable {
             }
         }
 
-        /// Capture connections use portrait orientation, including the saved photo.
+        /// Portrait width / height for the independently selected frame.
         var portraitWidthToHeight: Double { 1.0 / widthToHeight }
     }
 
