@@ -3,45 +3,55 @@ import MetalKit
 import Photos
 import UIKit
 
-/// 胶片相机视图控制器示例：实时切换相机预设、调整取景画幅与拍照保存。
+/// Minimal camera: three top actions, framing tools, and a three-slot shutter row.
 final class CameraViewController: UIViewController {
-
     private let mtkView = MTKView()
     private var engine: FilmCameraEngine?
     private let presets = CameraPreset.load()
+    private let topBar = UIView()
     private let viewfinderArea = UIView()
-    private let presetScrollView = UIScrollView()
-    private let presetStackView = UIStackView()
+    private let dockContent = UIView()
+    private let toolStrip = UIStackView()
+    private let shutterRow = UIStackView()
+    private let ratioButton = UIButton(type: .system)
+    private let rotateButton = UIButton(type: .system)
+    private let flashButton = UIButton(type: .system)
+    private let dateButton = UIButton(type: .system)
+    private let flipButton = UIButton(type: .system)
+    private let adjustButton = UIButton(type: .system)
+    private let cameraButton = UIButton(type: .system)
+    private let thumbnailButton = UIButton(type: .custom)
+    private let shutterButton = UIButton(type: .system)
+    private let countLabel = UILabel()
+    private let dateLabel = UILabel()
+    private let reticles = CAShapeLayer()
     private let flashOverlay = UIView()
     private let toastLabel = UILabel()
     private let shutterFeedback = UIImpactFeedbackGenerator(style: .medium)
-    private var presetButtons: [UIButton] = []
-    private var viewfinderAspectConstraint: NSLayoutConstraint?
+    private let selectionFeedback = UISelectionFeedbackGenerator()
+    private var recentImage: UIImage?
+    private var photoCount = 0
     private var selectedPresetIndex = 0
-    private let cameraNameLabel = UILabel()
-    private let ratioButton = UIButton(type: .system)
-    private let rotateButton = UIButton(type: .system)
-    private let adjustButton = UIButton(type: .system)
-    private let dockContent = UIView()
+    private var wantsDate = true
+    private var flashMode: AVCaptureDevice.FlashMode = .auto
+    private var isCapturing = false
+    private var isLandscapeLayout = false
+    private var toastWorkItem: DispatchWorkItem?
+    private var viewfinderAspectConstraint: NSLayoutConstraint?
+    private var viewfinderAspectIsLandscape = false
+    private var portraitLayoutConstraints: [NSLayoutConstraint] = []
+    private var landscapeLayoutConstraints: [NSLayoutConstraint] = []
+    private var railWidthConstraint: NSLayoutConstraint?
+    private var shutterSizeConstraint: NSLayoutConstraint?
+    private var dockHeightConstraint: NSLayoutConstraint?
     private let adjustmentPanel = UIStackView()
     private let adjustmentHeading = UILabel()
     private let resetButton = UIButton(type: .system)
-    private var dockHeightConstraint: NSLayoutConstraint?
     private var adjustmentPanelHeightConstraint: NSLayoutConstraint?
     private var adjustmentHeaderHeightConstraint: NSLayoutConstraint?
     private var adjustmentRowHeightConstraints: [NSLayoutConstraint] = []
     private var adjustmentPanelLeadingConstraint: NSLayoutConstraint?
     private var adjustmentPanelTrailingConstraint: NSLayoutConstraint?
-    private var presetButtonWidthConstraints: [NSLayoutConstraint] = []
-    private var presetButtonHeightConstraints: [NSLayoutConstraint] = []
-    private var presetStackWidthConstraint: NSLayoutConstraint?
-    private var presetStackHeightConstraint: NSLayoutConstraint?
-    private var presetScrollHeightConstraint: NSLayoutConstraint?
-    private var viewfinderAspectIsLandscape = false
-    private var portraitLayoutConstraints: [NSLayoutConstraint] = []
-    private var landscapeLayoutConstraints: [NSLayoutConstraint] = []
-    private var isLandscapeLayout = false
-    private var toastWorkItem: DispatchWorkItem?
     private var adjustmentSliders: [UISlider] = []
     private var adjustmentValues: [UILabel] = []
     private let adjustmentNames = ["曝光", "强度", "颗粒", "暗角"]
@@ -49,100 +59,25 @@ final class CameraViewController: UIViewController {
         \.exposureOffset, \.lutIntensity, \.grainIntensity, \.vignetteStrength
     ]
     private let adjustmentMaximums: [Float] = [1, 1, 0.15, 1]
-    private let captureRatios: [CameraPreset.AspectRatio] = [.sixteenByNine, .fourByThree, .oneByOne]
+    private let captureRatios: [CameraPreset.AspectRatio] = [.fourByThree, .sixteenByNine, .oneByOne]
     private var selectedAspectRatio: CameraPreset.AspectRatio = .fourByThree
     private var frameOrientation: FrameOrientation = .portrait
-
-    private let shutterButton: UIButton = {
-        let btn = UIButton(type: .system)
-        btn.backgroundColor = .white
-        btn.layer.cornerRadius = 34
-        btn.layer.borderWidth = 4
-        btn.layer.borderColor = UIColor.systemGray4.cgColor
-        btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.accessibilityLabel = "拍摄照片"
-        return btn
-    }()
+    private var dateEnabled: Bool { wantsDate && presets[selectedPresetIndex].supportsDateStamp }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        view.backgroundColor = UIColor(red: 0.098, green: 0.11, blue: 0.098, alpha: 1)
+        for area in [topBar, viewfinderArea, dockContent, shutterRow] {
+            area.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(area)
+        }
         configureTopBar()
-        configureToast()
-
-        viewfinderArea.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(viewfinderArea)
-        mtkView.translatesAutoresizingMaskIntoConstraints = false
-        mtkView.clipsToBounds = true
-        mtkView.layer.cornerRadius = 4
-        viewfinderArea.addSubview(mtkView)
-        flashOverlay.translatesAutoresizingMaskIntoConstraints = false
-        flashOverlay.backgroundColor = .white
-        flashOverlay.alpha = 0
-        flashOverlay.isUserInteractionEnabled = false
-        flashOverlay.isAccessibilityElement = false
-        mtkView.addSubview(flashOverlay)
-
-        dockContent.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(dockContent)
-        configurePresetSelector()
+        configureToolStrip()
         configureAdjustmentPanel()
-        view.addSubview(shutterButton)
-
-        // Keep the camera preview centered while the controls move to a side rail in landscape.
-        let preferredViewfinderWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor)
-        preferredViewfinderWidth.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
-            mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
-            mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor),
-            mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor),
-            preferredViewfinderWidth,
-
-            flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
-            flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor),
-            flashOverlay.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor),
-            flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor)
-        ])
-
-        portraitLayoutConstraints = [
-            viewfinderArea.topAnchor.constraint(equalTo: ratioButton.bottomAnchor, constant: 16),
-            viewfinderArea.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            viewfinderArea.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            viewfinderArea.bottomAnchor.constraint(equalTo: dockContent.topAnchor, constant: -16),
-            dockContent.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            dockContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            dockContent.bottomAnchor.constraint(equalTo: shutterButton.topAnchor, constant: -18),
-            presetScrollView.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor),
-            presetScrollView.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor),
-            presetScrollView.bottomAnchor.constraint(equalTo: dockContent.bottomAnchor),
-            shutterButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            shutterButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            shutterButton.widthAnchor.constraint(equalToConstant: 68),
-            shutterButton.heightAnchor.constraint(equalToConstant: 68)
-        ]
-        landscapeLayoutConstraints = [
-            viewfinderArea.topAnchor.constraint(equalTo: ratioButton.bottomAnchor, constant: 10),
-            viewfinderArea.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            viewfinderArea.trailingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: -14),
-            viewfinderArea.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-            dockContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
-            dockContent.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 66),
-            dockContent.widthAnchor.constraint(equalToConstant: 164),
-            dockContent.bottomAnchor.constraint(equalTo: shutterButton.topAnchor, constant: -10),
-            presetScrollView.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor),
-            presetScrollView.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor),
-            presetScrollView.topAnchor.constraint(equalTo: dockContent.topAnchor),
-            presetScrollView.bottomAnchor.constraint(equalTo: dockContent.bottomAnchor),
-            shutterButton.centerXAnchor.constraint(equalTo: dockContent.centerXAnchor),
-            shutterButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
-            shutterButton.widthAnchor.constraint(equalToConstant: 62),
-            shutterButton.heightAnchor.constraint(equalToConstant: 62)
-        ]
-        dockHeightConstraint = dockContent.heightAnchor.constraint(equalToConstant: 52)
-
-        shutterButton.addTarget(self, action: #selector(didTapShutter), for: .touchUpInside)
-
+        configureShutterRow()
+        configureViewfinder()
+        configureToast()
+        configureLayout()
         engine = FilmCameraEngine(mtkView: mtkView)
         engine?.onAspectRatioChange = { [weak self] ratio in
             guard let self else { return }
@@ -152,26 +87,23 @@ final class CameraViewController: UIViewController {
         applyOrientationLayout(animated: false)
         engine?.setInterfaceOrientation(currentInterfaceOrientation)
         engine?.setAspectRatio(selectedAspectRatio)
+        selectPreset(at: 0)
         updateViewfinderRatio(selectedAspectRatio, animated: false)
         shutterButton.isEnabled = engine != nil
-        ratioButton.isEnabled = engine != nil
-        rotateButton.isEnabled = engine != nil && selectedAspectRatio != .oneByOne
-        rotateButton.alpha = rotateButton.isEnabled ? 1 : 0.3
-        adjustButton.isEnabled = engine != nil
-        selectPreset(at: 0, animated: false)
+        selectionFeedback.prepare()
         shutterFeedback.prepare()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        refreshDate()
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             guard granted else { return }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self, self.viewIfLoaded?.window != nil else { return }
                 self.engine?.startSession()
             }
         }
-        shutterFeedback.prepare()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -185,99 +117,225 @@ final class CameraViewController: UIViewController {
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        let nextIsLandscape = size.width > size.height
         coordinator.animate(alongsideTransition: { [weak self] _ in
             guard let self else { return }
-            self.isLandscapeLayout = nextIsLandscape
+            self.isLandscapeLayout = size.width > size.height
             self.applyOrientationLayout(animated: false)
             self.view.layoutIfNeeded()
         }, completion: { [weak self] _ in
             guard let self else { return }
             self.engine?.setInterfaceOrientation(self.currentInterfaceOrientation)
-            self.updateViewfinderRatio(self.selectedAspectRatio, animated: false)
         })
     }
 
-    private var currentInterfaceOrientation: UIInterfaceOrientation {
-        if let orientation = view.window?.windowScene?.interfaceOrientation, orientation != .unknown {
-            return orientation
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let rect = mtkView.bounds.insetBy(dx: 10, dy: 10)
+        let path = UIBezierPath()
+        for (x, y, dx, dy) in [(rect.minX, rect.minY, CGFloat(1), CGFloat(1)),
+                              (rect.maxX, rect.minY, -1, 1),
+                              (rect.minX, rect.maxY, 1, -1),
+                              (rect.maxX, rect.maxY, -1, -1)] {
+            path.move(to: CGPoint(x: x + 13 * dx, y: y))
+            path.addLine(to: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x, y: y + 13 * dy))
         }
-        return isLandscapeLayout ? .landscapeRight : .portrait
+        reticles.frame = mtkView.bounds
+        reticles.path = path.cgPath
+    }
+
+    private var currentInterfaceOrientation: UIInterfaceOrientation {
+        view.window?.windowScene?.interfaceOrientation ?? (isLandscapeLayout ? .landscapeRight : .portrait)
+    }
+
+    private func configureLayout() {
+        let safe = view.safeAreaLayoutGuide
+        dockHeightConstraint = dockContent.heightAnchor.constraint(equalToConstant: 48)
+        dockHeightConstraint?.isActive = true
+        railWidthConstraint = topBar.widthAnchor.constraint(equalToConstant: 236)
+        portraitLayoutConstraints = [
+            topBar.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            topBar.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            viewfinderArea.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 12),
+            viewfinderArea.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+            viewfinderArea.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+            viewfinderArea.bottomAnchor.constraint(equalTo: dockContent.topAnchor, constant: -16),
+            dockContent.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            dockContent.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+            shutterRow.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            shutterRow.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)
+        ]
+        landscapeLayoutConstraints = [
+            railWidthConstraint!,
+            topBar.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            viewfinderArea.topAnchor.constraint(equalTo: safe.topAnchor, constant: 12),
+            viewfinderArea.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
+            viewfinderArea.trailingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: -12),
+            viewfinderArea.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -12),
+            dockContent.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
+            dockContent.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -8),
+            dockContent.topAnchor.constraint(greaterThanOrEqualTo: topBar.bottomAnchor, constant: 8),
+            shutterRow.leadingAnchor.constraint(equalTo: topBar.leadingAnchor),
+            shutterRow.trailingAnchor.constraint(equalTo: safe.trailingAnchor)
+        ]
+        NSLayoutConstraint.activate([
+            topBar.topAnchor.constraint(equalTo: safe.topAnchor),
+            topBar.heightAnchor.constraint(equalToConstant: 54),
+            dockContent.bottomAnchor.constraint(equalTo: shutterRow.topAnchor, constant: -12),
+            shutterRow.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
+            shutterRow.heightAnchor.constraint(equalToConstant: 80)
+        ])
     }
 
     private func applyOrientationLayout(animated: Bool) {
         NSLayoutConstraint.deactivate(portraitLayoutConstraints + landscapeLayoutConstraints)
+        railWidthConstraint?.constant = max(view.bounds.width, view.bounds.height) < 620 ? 204 : 236
         NSLayoutConstraint.activate(isLandscapeLayout ? landscapeLayoutConstraints : portraitLayoutConstraints)
-        presetStackView.axis = isLandscapeLayout ? .vertical : .horizontal
-        presetStackView.spacing = isLandscapeLayout ? 6 : 10
-        presetScrollView.alwaysBounceHorizontal = !isLandscapeLayout
-        presetScrollView.alwaysBounceVertical = isLandscapeLayout
-        presetScrollHeightConstraint?.constant = 52
-        presetScrollHeightConstraint?.isActive = !isLandscapeLayout
-        presetStackHeightConstraint?.isActive = !isLandscapeLayout
-        presetStackWidthConstraint?.isActive = isLandscapeLayout
-        dockHeightConstraint?.isActive = !isLandscapeLayout
-        adjustmentPanelHeightConstraint?.constant = isLandscapeLayout ? 140 : 196
-        adjustmentPanelLeadingConstraint?.constant = isLandscapeLayout ? 6 : 24
-        adjustmentPanelTrailingConstraint?.constant = isLandscapeLayout ? -6 : -24
-        adjustmentHeaderHeightConstraint?.constant = isLandscapeLayout ? 28 : 36
-        adjustmentRowHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 28 : 40 }
-        presetButtonWidthConstraints.forEach { $0.constant = isLandscapeLayout ? 132 : 104 }
-        presetButtonHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 40 : 52 }
-        dockHeightConstraint?.constant = adjustButton.isSelected ? 196 : 52
-        presetScrollView.isHidden = adjustButton.isSelected
+        shutterSizeConstraint?.constant = isLandscapeLayout ? 58 : 76
+        shutterButton.layer.cornerRadius = isLandscapeLayout ? 29 : 38
+        let panelHeight: CGFloat = isLandscapeLayout ? 136 : 148
+        adjustmentPanelHeightConstraint?.constant = panelHeight
+        adjustmentRowHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 27 : 30 }
+        dockHeightConstraint?.constant = adjustButton.isSelected ? panelHeight : 48
+        toolStrip.isHidden = adjustButton.isSelected
         adjustmentPanel.isHidden = !adjustButton.isSelected
         updateViewfinderRatio(selectedAspectRatio, animated: animated)
     }
 
     private func configureTopBar() {
-        cameraNameLabel.translatesAutoresizingMaskIntoConstraints = false
-        cameraNameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
-        cameraNameLabel.textColor = .white
-        view.addSubview(cameraNameLabel)
-
-        ratioButton.translatesAutoresizingMaskIntoConstraints = false
-        ratioButton.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-        ratioButton.setTitleColor(.white, for: .normal)
-        ratioButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
-        ratioButton.layer.cornerRadius = 14
-        ratioButton.accessibilityHint = "切换 16:9、4:3 和 1:1 画幅"
-        ratioButton.addTarget(self, action: #selector(didTapRatio), for: .touchUpInside)
-        view.addSubview(ratioButton)
-        rotateButton.translatesAutoresizingMaskIntoConstraints = false
-        rotateButton.setTitle("旋转", for: .normal)
-        rotateButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
-        rotateButton.setTitleColor(.white, for: .normal)
-        rotateButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
-        rotateButton.layer.cornerRadius = 14
-        rotateButton.accessibilityLabel = "90度旋转画幅方向"
-        rotateButton.addTarget(self, action: #selector(didTapRotate), for: .touchUpInside)
-        view.addSubview(rotateButton)
-        adjustButton.translatesAutoresizingMaskIntoConstraints = false
-        adjustButton.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal)
-        adjustButton.tintColor = .white
-        adjustButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
-        adjustButton.layer.cornerRadius = 14
-        adjustButton.accessibilityLabel = "调节"
-        adjustButton.accessibilityHint = "调节曝光、强度、颗粒和暗角"
-        adjustButton.addTarget(self, action: #selector(didTapAdjust), for: .touchUpInside)
-        view.addSubview(adjustButton)
+        let title = UILabel()
+        title.text = "FILM"
+        title.font = .systemFont(ofSize: 10, weight: .medium)
+        title.textColor = .gray
+        let controls = UIStackView(arrangedSubviews: [dateButton, flipButton, adjustButton])
+        controls.spacing = 2
+        for (button, symbol, label, action) in [
+            (dateButton, "calendar", "日期水印", #selector(didTapDate)),
+            (flipButton, "arrow.triangle.2.circlepath.camera", "翻转前后摄像头", #selector(didTapFlip)),
+            (adjustButton, "slider.horizontal.3", "调节相机参数", #selector(didTapAdjust))
+        ] {
+            button.setImage(UIImage(systemName: symbol), for: .normal)
+            button.tintColor = .lightGray
+            button.accessibilityLabel = label
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        }
+        for item in [title, controls] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            topBar.addSubview(item)
+        }
         NSLayoutConstraint.activate([
-            ratioButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            ratioButton.trailingAnchor.constraint(equalTo: rotateButton.leadingAnchor, constant: -8),
-            rotateButton.trailingAnchor.constraint(equalTo: adjustButton.leadingAnchor, constant: -8),
-            rotateButton.centerYAnchor.constraint(equalTo: ratioButton.centerYAnchor),
-            rotateButton.widthAnchor.constraint(equalToConstant: 44),
-            rotateButton.heightAnchor.constraint(equalToConstant: 44),
-            adjustButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
-            adjustButton.centerYAnchor.constraint(equalTo: ratioButton.centerYAnchor),
-            adjustButton.widthAnchor.constraint(equalToConstant: 44),
-            adjustButton.heightAnchor.constraint(equalToConstant: 44),
-            ratioButton.widthAnchor.constraint(equalToConstant: 64),
-            ratioButton.heightAnchor.constraint(equalToConstant: 44),
-            cameraNameLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            cameraNameLabel.centerYAnchor.constraint(equalTo: ratioButton.centerYAnchor),
-            cameraNameLabel.trailingAnchor.constraint(lessThanOrEqualTo: ratioButton.leadingAnchor, constant: -12)
+            title.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 12),
+            title.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            controls.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
+            controls.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: controls.leadingAnchor, constant: -8)
+        ])
+    }
+
+    private func configureToolStrip() {
+        toolStrip.translatesAutoresizingMaskIntoConstraints = false
+        toolStrip.axis = .horizontal
+        toolStrip.distribution = .fillEqually
+        toolStrip.backgroundColor = UIColor(white: 0.14, alpha: 1)
+        toolStrip.layer.cornerRadius = 24
+        dockContent.addSubview(toolStrip)
+        for (button, action) in [(ratioButton, #selector(didTapRatio)), (rotateButton, #selector(didTapRotate)), (flashButton, #selector(didTapFlash))] {
+            button.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+            button.setTitleColor(.white, for: .normal)
+            button.setTitleColor(.darkGray, for: .disabled)
+            button.addTarget(self, action: action, for: .touchUpInside)
+            toolStrip.addArrangedSubview(button)
+        }
+        rotateButton.setTitle("90°", for: .normal)
+        rotateButton.accessibilityLabel = "90度旋转画幅方向"
+        ratioButton.accessibilityHint = "切换 3:4、9:16 和 1:1 画幅，旋转可切换横向画幅"
+        refreshFlash()
+        NSLayoutConstraint.activate([
+            toolStrip.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor),
+            toolStrip.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor),
+            toolStrip.topAnchor.constraint(equalTo: dockContent.topAnchor),
+            toolStrip.heightAnchor.constraint(equalToConstant: 48)
+        ])
+    }
+
+    private func configureShutterRow() {
+        shutterRow.axis = .horizontal
+        shutterRow.distribution = .fillEqually
+        for button in [thumbnailButton, shutterButton, cameraButton] {
+            let slot = UIView()
+            shutterRow.addArrangedSubview(slot)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            slot.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.centerXAnchor.constraint(equalTo: slot.centerXAnchor),
+                button.centerYAnchor.constraint(equalTo: slot.centerYAnchor)
+            ])
+        }
+        shutterButton.backgroundColor = .white
+        shutterButton.layer.borderWidth = 5
+        shutterButton.layer.borderColor = UIColor(white: 0.4, alpha: 1).cgColor
+        shutterButton.accessibilityLabel = "拍摄照片"
+        shutterButton.addTarget(self, action: #selector(didTapShutter), for: .touchUpInside)
+        shutterSizeConstraint = shutterButton.widthAnchor.constraint(equalToConstant: 76)
+        shutterSizeConstraint?.isActive = true
+        shutterButton.heightAnchor.constraint(equalTo: shutterButton.widthAnchor).isActive = true
+        thumbnailButton.setImage(UIImage(systemName: "photo"), for: .normal)
+        thumbnailButton.tintColor = .lightGray
+        thumbnailButton.imageView?.contentMode = .scaleAspectFill
+        thumbnailButton.clipsToBounds = true
+        thumbnailButton.layer.cornerRadius = 10
+        thumbnailButton.accessibilityLabel = "打开最近照片"
+        thumbnailButton.addTarget(self, action: #selector(didTapGallery), for: .touchUpInside)
+        countLabel.translatesAutoresizingMaskIntoConstraints = false
+        countLabel.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        countLabel.textColor = .white
+        countLabel.font = .monospacedSystemFont(ofSize: 9, weight: .medium)
+        countLabel.isHidden = true
+        thumbnailButton.addSubview(countLabel)
+        cameraButton.addTarget(self, action: #selector(didTapCamera), for: .touchUpInside)
+        NSLayoutConstraint.activate([
+            thumbnailButton.widthAnchor.constraint(equalToConstant: 42),
+            thumbnailButton.heightAnchor.constraint(equalToConstant: 42),
+            countLabel.trailingAnchor.constraint(equalTo: thumbnailButton.trailingAnchor, constant: -3),
+            countLabel.bottomAnchor.constraint(equalTo: thumbnailButton.bottomAnchor, constant: -2),
+            cameraButton.widthAnchor.constraint(equalTo: shutterRow.widthAnchor, multiplier: 1.0 / 3.0, constant: -4),
+            cameraButton.heightAnchor.constraint(equalToConstant: 64)
+        ])
+    }
+
+    private func configureViewfinder() {
+        mtkView.translatesAutoresizingMaskIntoConstraints = false
+        mtkView.clipsToBounds = true
+        mtkView.layer.cornerRadius = 4
+        viewfinderArea.addSubview(mtkView)
+        let preferredWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor)
+        preferredWidth.priority = .defaultHigh
+        reticles.strokeColor = UIColor.white.withAlphaComponent(0.65).cgColor
+        reticles.fillColor = UIColor.clear.cgColor
+        reticles.lineWidth = 1
+        mtkView.layer.addSublayer(reticles)
+        dateLabel.translatesAutoresizingMaskIntoConstraints = false
+        dateLabel.textColor = .systemOrange
+        dateLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        mtkView.addSubview(dateLabel)
+        flashOverlay.translatesAutoresizingMaskIntoConstraints = false
+        flashOverlay.backgroundColor = .white
+        flashOverlay.alpha = 0
+        flashOverlay.isUserInteractionEnabled = false
+        mtkView.addSubview(flashOverlay)
+        NSLayoutConstraint.activate([
+            mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
+            mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
+            mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor),
+            mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor), preferredWidth,
+            dateLabel.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor, constant: -14),
+            dateLabel.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -14),
+            flashOverlay.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor),
+            flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
+            flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
+            flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor)
         ])
     }
 
@@ -286,30 +344,143 @@ final class CameraViewController: UIViewController {
         toastLabel.alpha = 0
         toastLabel.textAlignment = .center
         toastLabel.numberOfLines = 2
-        toastLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        toastLabel.font = .systemFont(ofSize: 12)
         toastLabel.textColor = .white
         toastLabel.backgroundColor = UIColor(white: 0.16, alpha: 0.94)
         toastLabel.layer.cornerRadius = 14
-        toastLabel.layer.masksToBounds = true
-        toastLabel.isAccessibilityElement = true
+        toastLabel.clipsToBounds = true
         view.addSubview(toastLabel)
         NSLayoutConstraint.activate([
             toastLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            toastLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 62),
-            toastLabel.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -40),
+            toastLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 58),
+            toastLabel.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
             toastLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
         ])
     }
 
     private func showToast(_ message: String) {
         toastWorkItem?.cancel()
-        toastLabel.text = message
+        toastLabel.text = "  \(message)  "
+        view.bringSubviewToFront(toastLabel)
         UIView.animate(withDuration: 0.18) { self.toastLabel.alpha = 1 }
         let work = DispatchWorkItem { [weak self] in
             UIView.animate(withDuration: 0.22) { self?.toastLabel.alpha = 0 }
         }
         toastWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+    }
+
+    @objc private func didTapCamera() {
+        guard !isCapturing else { return }
+        let picker = UIAlertController(title: "选择相机", message: nil, preferredStyle: .actionSheet)
+        picker.overrideUserInterfaceStyle = .dark
+        for (index, preset) in presets.enumerated() {
+            let title = "\(index == selectedPresetIndex ? "✓ " : "")\(preset.name) · \(preset.subtitle)"
+            picker.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.selectionFeedback.selectionChanged()
+                self?.selectPreset(at: index)
+            })
+        }
+        picker.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        picker.popoverPresentationController?.sourceView = cameraButton
+        picker.popoverPresentationController?.sourceRect = cameraButton.bounds
+        present(picker, animated: true)
+    }
+
+    private func selectPreset(at index: Int) {
+        guard presets.indices.contains(index) else { return }
+        selectedPresetIndex = index
+        let preset = presets[index]
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: "camera")
+        configuration.imagePlacement = .top
+        configuration.imagePadding = 6
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = .white
+        configuration.title = "\(preset.name) ⌄"
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = .systemFont(ofSize: 10)
+            return outgoing
+        }
+        cameraButton.configuration = configuration
+        cameraButton.accessibilityLabel = "选择相机，当前\(preset.name)"
+        engine?.apply(preset: preset)
+        refreshAdjustmentPanel()
+        refreshDate()
+    }
+
+    @objc private func didTapDate() {
+        selectionFeedback.selectionChanged()
+        wantsDate.toggle()
+        refreshDate()
+    }
+
+    private func dateStamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "''yy MM dd"
+        return formatter.string(from: date)
+    }
+
+    private func refreshDate() {
+        dateLabel.text = dateStamp(Date())
+        dateLabel.isHidden = !dateEnabled
+        dateButton.isEnabled = presets[selectedPresetIndex].supportsDateStamp
+        dateButton.tintColor = dateEnabled ? .systemYellow : .lightGray
+        dateButton.accessibilityValue = dateEnabled ? "开启" : "关闭"
+    }
+
+    @objc private func didTapFlip() {
+        guard !isCapturing else { return }
+        flipButton.isEnabled = false
+        engine?.flipCamera { [weak self] success in
+            self?.flipButton.isEnabled = true
+            self?.selectionFeedback.selectionChanged()
+            if !success { self?.showToast("前后镜头切换暂不可用") }
+        }
+        if engine == nil { flipButton.isEnabled = true }
+    }
+
+    @objc private func didTapFlash() {
+        selectionFeedback.selectionChanged()
+        flashMode = flashMode == .auto ? .on : flashMode == .on ? .off : .auto
+        refreshFlash()
+    }
+
+    private func refreshFlash() {
+        let label = flashMode == .auto ? "自动" : flashMode == .on ? "开启" : "关闭"
+        flashButton.setTitle("ϟ \(label)", for: .normal)
+        flashButton.accessibilityLabel = "闪光灯\(label)，切换闪光灯模式"
+    }
+
+    @objc private func didTapGallery() {
+        guard !isCapturing else { return }
+        guard let image = recentImage else { showToast("拍摄一张照片后在这里查看"); return }
+        let preview = UIViewController()
+        preview.view.backgroundColor = .black
+        preview.modalPresentationStyle = .fullScreen
+        let photo = UIImageView(image: image)
+        photo.contentMode = .scaleAspectFit
+        photo.translatesAutoresizingMaskIntoConstraints = false
+        preview.view.addSubview(photo)
+        let close = UIButton(type: .system)
+        close.setImage(UIImage(systemName: "xmark"), for: .normal)
+        close.tintColor = .white
+        close.accessibilityLabel = "关闭照片预览"
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.addAction(UIAction { [weak preview] _ in preview?.dismiss(animated: true) }, for: .touchUpInside)
+        preview.view.addSubview(close)
+        NSLayoutConstraint.activate([
+            photo.leadingAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.leadingAnchor),
+            photo.trailingAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.trailingAnchor),
+            photo.topAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.topAnchor, constant: 48),
+            photo.bottomAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.bottomAnchor),
+            close.topAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.topAnchor),
+            close.trailingAnchor.constraint(equalTo: preview.view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            close.widthAnchor.constraint(equalToConstant: 44), close.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        present(preview, animated: true)
     }
 
     @objc private func didTapRatio() {
@@ -354,94 +525,14 @@ final class CameraViewController: UIViewController {
         }
     }
 
-    private func configurePresetSelector() {
-        presetScrollView.translatesAutoresizingMaskIntoConstraints = false
-        presetScrollView.showsHorizontalScrollIndicator = false
-        presetScrollView.alwaysBounceHorizontal = true
-        dockContent.addSubview(presetScrollView)
-
-        presetStackView.translatesAutoresizingMaskIntoConstraints = false
-        presetStackView.axis = .horizontal
-        presetStackView.spacing = 10
-        presetScrollView.addSubview(presetStackView)
-        let stackHeightConstraint = presetStackView.heightAnchor.constraint(equalTo: presetScrollView.frameLayoutGuide.heightAnchor)
-        presetStackHeightConstraint = stackHeightConstraint
-        presetStackWidthConstraint = presetStackView.widthAnchor.constraint(equalTo: presetScrollView.frameLayoutGuide.widthAnchor, constant: -24)
-        let scrollHeightConstraint = presetScrollView.heightAnchor.constraint(equalToConstant: 52)
-        presetScrollHeightConstraint = scrollHeightConstraint
-        NSLayoutConstraint.activate([
-            presetStackView.leadingAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.leadingAnchor, constant: 12),
-            presetStackView.trailingAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.trailingAnchor, constant: -12),
-            presetStackView.topAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.topAnchor),
-            presetStackView.bottomAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.bottomAnchor),
-            stackHeightConstraint,
-            scrollHeightConstraint
-        ])
-
-        for (index, preset) in presets.enumerated() {
-            let button = UIButton(type: .system)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.tag = index
-            button.setTitle(preset.name, for: .normal)
-            button.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
-            button.titleLabel?.numberOfLines = 1
-            button.titleLabel?.textAlignment = .center
-            button.setTitleColor(.white, for: .normal)
-            button.setTitleColor(.black, for: .selected)
-            button.layer.cornerRadius = 12
-            button.layer.borderWidth = 1
-            button.accessibilityLabel = "\(preset.name)，\(preset.subtitle)"
-            button.accessibilityHint = "应用相机预设"
-            button.addTarget(self, action: #selector(didTapPreset(_:)), for: .touchUpInside)
-            presetStackView.addArrangedSubview(button)
-            let widthConstraint = button.widthAnchor.constraint(equalToConstant: 104)
-            widthConstraint.isActive = true
-            presetButtonWidthConstraints.append(widthConstraint)
-            let heightConstraint = button.heightAnchor.constraint(equalToConstant: 52)
-            heightConstraint.isActive = true
-            presetButtonHeightConstraints.append(heightConstraint)
-            presetButtons.append(button)
-        }
-    }
-
-    @objc private func didTapPreset(_ sender: UIButton) {
-        guard sender.tag != selectedPresetIndex else { return }
-        selectPreset(at: sender.tag, animated: true)
-    }
-
-    private func selectPreset(at index: Int, animated: Bool) {
-        guard presets.indices.contains(index) else { return }
-        let preset = presets[index]
-        if animated { view.layoutIfNeeded() }
-        selectedPresetIndex = index
-        cameraNameLabel.text = preset.name
-        engine?.apply(preset: preset)
-        refreshAdjustmentPanel()
-
-        for (buttonIndex, button) in presetButtons.enumerated() {
-            let isSelected = buttonIndex == index
-            button.isSelected = isSelected
-            let isFuji = preset.id == "fuji-nc"
-            let accent = isFuji ? UIColor(red: 0.71, green: 0.74, blue: 0.78, alpha: 1) : .systemYellow
-            let card = isFuji ? UIColor(red: 0.17, green: 0.20, blue: 0.22, alpha: 1) : accent
-            button.setTitleColor(isFuji ? .white : .black, for: .selected)
-            button.backgroundColor = isSelected ? card : UIColor(white: 0.12, alpha: 1)
-            button.layer.borderColor = (isSelected ? accent : .darkGray).cgColor
-            button.accessibilityTraits = isSelected ? [.button, .selected] : .button
-        }
-
-        let buttonRect = presetButtons[index].convert(presetButtons[index].bounds, to: presetScrollView)
-        presetScrollView.scrollRectToVisible(buttonRect.insetBy(dx: -12, dy: 0), animated: animated)
-    }
-
     private func configureAdjustmentPanel() {
         adjustmentPanel.translatesAutoresizingMaskIntoConstraints = false
         adjustmentPanel.axis = .vertical
         adjustmentPanel.isHidden = true
         dockContent.addSubview(adjustmentPanel)
-        adjustmentPanelLeadingConstraint = adjustmentPanel.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: 24)
-        adjustmentPanelTrailingConstraint = adjustmentPanel.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor, constant: -24)
-        adjustmentPanelHeightConstraint = adjustmentPanel.heightAnchor.constraint(equalToConstant: 196)
+        adjustmentPanelLeadingConstraint = adjustmentPanel.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: 12)
+        adjustmentPanelTrailingConstraint = adjustmentPanel.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor, constant: -12)
+        adjustmentPanelHeightConstraint = adjustmentPanel.heightAnchor.constraint(equalToConstant: 148)
         NSLayoutConstraint.activate([
             adjustmentPanelLeadingConstraint!,
             adjustmentPanelTrailingConstraint!,
@@ -459,7 +550,7 @@ final class CameraViewController: UIViewController {
         resetButton.tintColor = .systemYellow
         resetButton.addTarget(self, action: #selector(didTapResetAdjustments), for: .touchUpInside)
         resetButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        adjustmentHeaderHeightConstraint = header.heightAnchor.constraint(equalToConstant: 36)
+        adjustmentHeaderHeightConstraint = header.heightAnchor.constraint(equalToConstant: 28)
         adjustmentHeaderHeightConstraint?.isActive = true
         adjustmentPanel.addArrangedSubview(header)
 
@@ -468,7 +559,7 @@ final class CameraViewController: UIViewController {
             label.text = adjustmentNames[index]
             label.font = .systemFont(ofSize: 11)
             label.textColor = .white
-            label.widthAnchor.constraint(equalToConstant: 58).isActive = true
+            label.widthAnchor.constraint(equalToConstant: 34).isActive = true
             let slider = UISlider()
             slider.tag = index
             slider.minimumValue = index == 0 ? -1 : 0
@@ -481,12 +572,12 @@ final class CameraViewController: UIViewController {
             value.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
             value.textColor = .white
             value.textAlignment = .right
-            value.widthAnchor.constraint(equalToConstant: 48).isActive = true
+            value.widthAnchor.constraint(equalToConstant: 38).isActive = true
             let row = UIStackView(arrangedSubviews: [label, slider, value])
             row.axis = .horizontal
             row.alignment = .center
-            row.spacing = 10
-            let rowHeightConstraint = row.heightAnchor.constraint(equalToConstant: 40)
+            row.spacing = 6
+            let rowHeightConstraint = row.heightAnchor.constraint(equalToConstant: 30)
             rowHeightConstraint.isActive = true
             adjustmentRowHeightConstraints.append(rowHeightConstraint)
             adjustmentPanel.addArrangedSubview(row)
@@ -497,14 +588,17 @@ final class CameraViewController: UIViewController {
 
     @objc private func didTapAdjust() {
         view.layoutIfNeeded()
+        selectionFeedback.selectionChanged()
         adjustButton.isSelected.toggle()
-        adjustmentPanel.isHidden = !adjustButton.isSelected
-        presetScrollView.isHidden = adjustButton.isSelected
-        if !isLandscapeLayout { dockHeightConstraint?.constant = adjustButton.isSelected ? 196 : 52 }
-        adjustButton.tintColor = adjustButton.isSelected ? .systemYellow : .white
+        adjustButton.tintColor = adjustButton.isSelected ? .systemYellow : .lightGray
         adjustButton.accessibilityValue = adjustButton.isSelected ? "已展开" : "已收起"
         refreshAdjustmentPanel()
-        UIView.animate(withDuration: 0.2) { self.view.layoutIfNeeded() }
+        applyOrientationLayout(animated: false)
+        adjustmentPanel.alpha = adjustButton.isSelected ? 0 : 1
+        UIView.animate(withDuration: 0.22) {
+            self.adjustmentPanel.alpha = 1
+            self.view.layoutIfNeeded()
+        }
     }
 
     private func refreshAdjustmentPanel() {
@@ -537,16 +631,42 @@ final class CameraViewController: UIViewController {
     }
 
     @objc private func didTapShutter() {
-        guard let engine, shutterButton.isEnabled else { return }
+        guard let engine, !isCapturing else { return }
+        isCapturing = true
         shutterButton.isEnabled = false
+        for control in [ratioButton, rotateButton, flashButton, flipButton, cameraButton] { control.isEnabled = false }
+        let stamp = dateEnabled ? dateStamp(Date()) : nil
         shutterFeedback.impactOccurred()
         animateShutterFlash()
+        engine.capturePhoto(flashMode: flashMode) { [weak self] image in
+            guard let self else { return }
+            self.isCapturing = false
+            self.shutterButton.isEnabled = true
+            for control in [self.ratioButton, self.flashButton, self.flipButton, self.cameraButton] { control.isEnabled = true }
+            self.rotateButton.isEnabled = self.selectedAspectRatio != .oneByOne
+            guard let image else { self.showToast("拍摄失败，请重试"); return }
+            let result = stamp.map { self.stampImage(image, text: $0) } ?? image
+            self.recentImage = result
+            self.photoCount += 1
+            self.thumbnailButton.setImage(result.withRenderingMode(.alwaysOriginal), for: .normal)
+            self.thumbnailButton.accessibilityLabel = "打开最近拍摄的照片，第\(self.photoCount)张"
+            self.countLabel.text = "\(self.photoCount)"
+            self.countLabel.isHidden = false
+            self.saveImageToLibrary(result)
+            self.shutterFeedback.prepare()
+        }
+    }
 
-        engine.capturePhoto { [weak self] image in
-            self?.shutterButton.isEnabled = true
-            self?.shutterFeedback.prepare()
-            guard let image else { return }
-            self?.saveImageToLibrary(image)
+    private func stampImage(_ image: UIImage, text: String) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(at: .zero)
+            let font = UIFont.monospacedSystemFont(ofSize: image.size.width * 0.035, weight: .medium)
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.systemOrange]
+            let size = (text as NSString).size(withAttributes: attributes)
+            let inset = image.size.width * 0.045
+            (text as NSString).draw(at: CGPoint(x: image.size.width - size.width - inset, y: image.size.height - size.height - inset), withAttributes: attributes)
         }
     }
 

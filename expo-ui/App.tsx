@@ -12,9 +12,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CapturedFrame, FilmPreset, AspectRatio, FrameOrientation, effectiveRatioLabel, formatDateStamp, presets, ratios } from './src/presets';
 import { colors, mono } from './src/theme';
-import { TopBar, FlashMode } from './src/components/TopBar';
+import { TopBar } from './src/components/TopBar';
+import { LowerToolStrip, FlashMode } from './src/components/LowerToolStrip';
 import { Viewfinder } from './src/components/Viewfinder';
-import { PresetSelector } from './src/components/PresetSelector';
+import { CameraPickerModal } from './src/components/CameraPickerModal';
+import { CameraGlyph } from './src/components/CameraGlyph';
 import { PreviewModal, SaveStatus } from './src/components/PreviewModal';
 import { FilmPhoto } from './src/components/FilmLook';
 import { defaultAdjustments, FilmAdjustments } from './src/adjustments';
@@ -28,6 +30,8 @@ function FilmCamera() {
   const [preset, setPreset] = useState(presets[0]);
   const [adjustmentsByCamera, setAdjustmentsByCamera] = useState<Record<string, FilmAdjustments>>({});
   const [adjustmentsVisible, setAdjustmentsVisible] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [adjustmentProgress] = useState(() => new Animated.Value(0));
   const adjustments = adjustmentsByCamera[preset.id] ?? defaultAdjustments(preset);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
@@ -68,6 +72,12 @@ function FilmCamera() {
   }, []);
 
   React.useEffect(() => {
+    const animation = Animated.timing(adjustmentProgress, { toValue: adjustmentsVisible ? 1 : 0, duration: 220, useNativeDriver: false });
+    animation.start();
+    return () => animation.stop();
+  }, [adjustmentsVisible, adjustmentProgress]);
+
+  React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       setActive(state === 'active');
       if (state !== 'active') setCameraReady(false);
@@ -80,6 +90,7 @@ function FilmCamera() {
     if (captureLock.current) return;
     selectionHaptic();
     setPreset(next);
+    setPickerVisible(false);
     setMessage(null);
   };
 
@@ -145,7 +156,7 @@ function FilmCamera() {
   };
 
   const takePhoto = async () => {
-    if (captureLock.current || previewVisible || !active || (live && !cameraReady)) return;
+    if (captureLock.current || previewVisible || pickerVisible || !active || (live && !cameraReady)) return;
     captureLock.current = true;
     setBusy(true);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
@@ -191,34 +202,44 @@ function FilmCamera() {
     setCameraReady(false);
     setPreviewVisible(true);
   };
-  const topBar = <TopBar preset={preset} ratio={ratio} frameOrientation={frameOrientation} flash={flash} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
+  const topBar = <TopBar preset={preset} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
     adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
-    onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
-    onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); }}
-    onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }}
     onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
     onFlip={() => { selectionHaptic(); setCameraReady(false); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
   const adjustmentPanel = <AdjustmentPanel landscape={landscape} cameraName={preset.name} values={adjustments} disabled={busy}
     onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
     onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />;
-  const presetsControl = <PresetSelector landscape={landscape} selected={preset} onSelect={choosePreset} disabled={busy} />;
-  const shutterRow = <View style={[styles.shutterRow, compact && styles.compactShutterRow, landscape && styles.landscapeShutterRow]}>
-    <Animated.View style={{ transform: [{ scale: thumbnailScale }] }}>
+  const lowerControls = <Animated.View testID="lower-controls" style={[styles.lowerControls, { height: adjustmentProgress.interpolate({ inputRange: [0, 1], outputRange: [48, landscape ? 136 : 148] }) }]}>
+    <Animated.View pointerEvents={adjustmentsVisible ? 'none' : 'auto'} accessibilityElementsHidden={adjustmentsVisible} importantForAccessibility={adjustmentsVisible ? 'no-hide-descendants' : 'auto'}
+      style={[StyleSheet.absoluteFill, { opacity: adjustmentProgress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 0, 0] }) }]}>
+      <LowerToolStrip ratio={ratio} frameOrientation={frameOrientation} flash={flash} disabled={busy || adjustmentsVisible}
+        onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
+        onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); }}
+        onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }} />
+    </Animated.View>
+    {adjustmentsVisible && <Animated.View style={{ opacity: adjustmentProgress }}>{adjustmentPanel}</Animated.View>}
+  </Animated.View>;
+  const shutterRow = <View testID="shutter-row" style={[styles.shutterRow, compact && styles.compactShutterRow, landscape && styles.landscapeShutterRow]}>
+    <Animated.View style={[styles.shutterSlot, { transform: [{ scale: thumbnailScale }] }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={count ? `打开最近拍摄的照片，第${count}张` : '打开示例照片预览'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, landscape && styles.landscapeThumbnail, pressed && { opacity: 0.65 }]}>
         <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} />
         {count > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>}
       </Pressable>
     </Animated.View>
-    <Animated.View style={{ transform: [{ scale: shutterScale }] }}>
+    <Animated.View style={[styles.shutterSlot, { transform: [{ scale: shutterScale }] }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={live ? '拍摄照片' : '拍摄示例照片'} accessibilityState={{ disabled: busy || (live && !cameraReady), busy }} disabled={busy || (live && !cameraReady)} onPress={() => { void takePhoto(); }}
         onPressIn={() => Animated.spring(shutterScale, { toValue: 0.94, useNativeDriver: useNativeAnimations, speed: 35 }).start()}
         onPressOut={() => Animated.spring(shutterScale, { toValue: 1, useNativeDriver: useNativeAnimations, speed: 20 }).start()} style={[styles.shutterOuter, landscape && styles.landscapeShutterOuter]}>
         <View style={styles.shutterInner}>{busy && <ActivityIndicator color="#6b705e" size="small" />}</View>
       </Pressable>
     </Animated.View>
-    <Pressable accessibilityRole="button" accessibilityLabel="打开相册胶卷" disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.reelButton, landscape && styles.landscapeReelButton, pressed && { opacity: 0.65 }]}>
-      <Ionicons name="film-outline" size={25} color={colors.cream} />
-    </Pressable>
+    <View style={styles.shutterSlot}>
+      <Pressable testID="active-camera" accessibilityRole="button" accessibilityLabel={`选择相机，当前${preset.name}`} aria-expanded={pickerVisible} accessibilityState={{ disabled: busy, expanded: pickerVisible }} disabled={busy}
+        onPress={() => { selectionHaptic(); setPickerVisible(true); }} style={({ pressed }) => [styles.cameraButton, pressed && { opacity: 0.55 }]}>
+        <CameraGlyph id={preset.id} />
+        <View style={styles.cameraCaption}><Text numberOfLines={1} adjustsFontSizeToFit style={styles.cameraButtonName}>{preset.name}</Text><Ionicons name="chevron-down" size={9} color={colors.muted} /></View>
+      </Pressable>
+    </View>
   </View>;
 
   return <SafeAreaView style={styles.safe}>
@@ -235,16 +256,17 @@ function FilmCamera() {
       {landscape
         ? <View style={[styles.landscapeRail, { width: railWidth }]}>
           {topBar}
-          <View style={styles.landscapeRailMiddle}>{adjustmentsVisible ? adjustmentPanel : presetsControl}</View>
+          <View style={styles.landscapeRailMiddle}>{lowerControls}</View>
           {shutterRow}
         </View>
         : <View style={[styles.dock, compact && styles.compactDock]}>
-          {adjustmentsVisible ? adjustmentPanel : presetsControl}
+          {lowerControls}
           {shutterRow}
         </View>}
       {message && <View pointerEvents="none" style={[styles.toast, landscape && styles.landscapeToast]}><Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.toastText}>{message}</Text></View>}
     </View>
     <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { void savePhoto(frame); }} />
+    <CameraPickerModal visible={pickerVisible} selected={preset} onSelect={choosePreset} onClose={() => setPickerVisible(false)} />
   </SafeAreaView>;
 }
 
@@ -256,13 +278,15 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   cameraBody: { flex: 1, minHeight: 0, width: '100%', maxWidth: 520, alignSelf: 'center' },
   viewfinderColumn: { flex: 1, minWidth: 0, minHeight: 0 },
-  dock: { backgroundColor: colors.panel, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 10, paddingBottom: 12 },
+  dock: { paddingTop: 10, paddingBottom: 12 },
   compactDock: { paddingTop: 3, paddingBottom: 5 },
-  landscapeRail: { flexShrink: 0, minHeight: 0, backgroundColor: colors.panel, borderLeftWidth: 1, borderLeftColor: '#32362e', justifyContent: 'space-between', paddingBottom: 3 },
+  landscapeRail: { flexShrink: 0, minHeight: 0, justifyContent: 'space-between', paddingBottom: 8 },
   landscapeRailMiddle: { flex: 1, minHeight: 0, justifyContent: 'center' },
-  compactShutterRow: { height: 80, marginTop: 8 },
-  shutterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 42, height: 88, marginTop: 12 },
-  landscapeShutterRow: { height: 66, marginTop: 0, paddingHorizontal: 10, justifyContent: 'space-around' },
+  lowerControls: { width: '100%', maxWidth: 420, alignSelf: 'center', overflow: 'hidden' },
+  compactShutterRow: { height: 88, marginTop: 3 },
+  shutterRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, height: 100, marginTop: 8 },
+  shutterSlot: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
+  landscapeShutterRow: { height: 78, marginTop: 0, paddingHorizontal: 4 },
   thumbnailButton: { width: 48, height: 48, borderRadius: 12, padding: 3, backgroundColor: '#4a5042', overflow: 'hidden' },
   landscapeThumbnail: { width: 38, height: 38, borderRadius: 10 },
   countBadge: { position: 'absolute', bottom: 2, right: 2, borderRadius: 5, paddingVertical: 2, paddingHorizontal: 4, backgroundColor: '#191c19cc' },
@@ -270,8 +294,9 @@ const styles = StyleSheet.create({
   shutterOuter: { width: 80, height: 80, borderRadius: 40, borderWidth: 2, borderColor: '#c3c6b6', padding: 5, backgroundColor: '#171b15', boxShadow: '0px 4px 10px #00000040' },
   landscapeShutterOuter: { width: 58, height: 58, borderRadius: 29, padding: 4 },
   shutterInner: { flex: 1, borderRadius: 35, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream, borderWidth: 2, borderTopColor: '#fffbea', borderLeftColor: '#f6f3df', borderRightColor: '#c0beaa', borderBottomColor: '#a5a891' },
-  reelButton: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
-  landscapeReelButton: { width: 38, height: 38, borderRadius: 12 },
+  cameraButton: { width: '100%', maxWidth: 94, height: 64, gap: 8, alignItems: 'center', justifyContent: 'center' },
+  cameraCaption: { flexDirection: 'row', gap: 3, alignItems: 'center', maxWidth: '100%' },
+  cameraButtonName: { flexShrink: 1, fontSize: 10, fontWeight: '500', color: colors.cream },
   toast: { position: 'absolute', top: 70, left: 28, right: 28, zIndex: 10, minHeight: 38, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#30342eee', borderWidth: 1, borderColor: '#555849' },
   landscapeToast: { top: 8, left: 12, right: 12 },
   toastText: { color: colors.cream, fontSize: 11, textAlign: 'center' },

@@ -16,14 +16,14 @@ PowerShell users can use `npm.cmd` and `npx.cmd` if local execution policy block
 
 ## Try it
 
-- Choose **CPM35**, **Fuji NC**, **D Classic**, **CCD-R**, or **135 Half** from the compact horizontal preset strip. Fuji NC uses a subtle sand tint (`#c89674` at 0.09 default opacity), neutral-warm highlights, crisp contrast, and a charcoal/slate card.
-- Tap the top-bar **Adjust** icon to swap the strip for four sliders with live values and **Reset**. Tap or drag Exposure (-1...+1 EV), Intensity, Grain, and Vignette (0...100%). Each camera keeps its own values during the session; Reset restores only the current camera. Grain's percentage maps to the core's 0...0.15 amplitude. Keyboard arrows/Home/End and screen-reader adjustable actions are also supported. Close Adjust to switch cameras.
-- Tap the top-bar ratio pill to cycle **16:9 → 4:3 → 1:1** for any camera. The ratio stays selected when changing cameras, and each captured preview keeps the framing used at shutter time.
-- Cycle **AUTO / ON / OFF** flash, toggle the date, or flip cameras. CCD-R dims and disables the date switch. Flash hardware behavior depends on the device; the demo does not simulate physical illumination.
+- Tap the single active camera button to the right of the shutter to open **选择相机**. Choose **CPM35**, **Fuji NC**, **D Classic**, **CCD-R**, or **135 Half**; selection provides haptic feedback and immediately closes the sheet. Each entry has its camera glyph, Chinese subtitle, and current-selection indicator.
+- The slim top bar contains only **日期**, **翻转**, and **调节** icons. Tap Adjust to smoothly replace the lower tool strip with four sliders and **重置**. Tap it again to close. Each camera keeps its Exposure (-1...+1 EV), Intensity, Grain, and Vignette values during the session; Reset restores only the current camera. Grain's percentage maps to the core's 0...0.15 amplitude. Keyboard arrows/Home/End and screen-reader adjustable actions are also supported.
+- The lower tool strip sits above the shutter. Cycle **3:4 → 9:16 → 1:1**, tap **90°** to rotate to **4:3** or **16:9**, or cycle flash **自动 / 开启 / 关闭**. Rotation is disabled on square frames. Framing persists across camera changes, and captured previews keep their shutter-time framing.
+- Toggle the date or flip cameras from the top bar. CCD-R dims and disables the date switch. Flash hardware behavior depends on the device; the demo does not simulate physical illumination.
 - Tap **Enable camera** for the native permission prompt. Declining keeps the bundled sample photo and working demo shutter. Permanently denied permission offers **Open settings**; unavailable camera hardware offers retry. Camera pauses while the preview modal or another app is open.
-- Press the shutter for haptics, a white flash, and an updated thumbnail. Exposure, tint intensity, grain, and vignette update the viewfinder immediately. The thumbnail and latest frame retain the adjustments used at shutter time, even after further tweaks, Reset, or camera switches. Tap the thumbnail or reel button for the latest frame; close it with **×**, **Back to camera**, or Android back.
+- Press the shutter for haptics, a white flash, and an updated thumbnail with a photo count. Exposure, tint intensity, grain, and vignette update the viewfinder immediately. The thumbnail and latest frame retain the adjustments used at shutter time, even after further tweaks, Reset, or camera switches. Tap the left thumbnail for the latest frame; close it with **×**, **返回拍摄**, or Android back.
 
-The screen uses three fixed zones: a compact control bar, a measured center viewfinder, and a minimal bottom dock. The center frame animates within its available space while the shutter stays above the bottom safe area, including with Adjust open at 390 × 844 and 320 × 568.
+The screen uses a slim control bar, a measured center viewfinder, and a minimal bottom dock with Thumbnail / Shutter / Active Camera. Landscape places the viewfinder on the left and the same top actions, lower tools or adjustments, and shutter row in a right rail. All controls fit at 390 × 844, 844 × 390, 320 × 568, and 568 × 320, including with Adjust open. Short camera sheets scroll to keep all five choices reachable.
 
 ## Presets and prototype scope
 
@@ -48,6 +48,6 @@ npx.cmd expo install --check
 npx.cmd expo-doctor
 ```
 
-With a web preview running, `node work/verify-adjustments.cjs` runs the headless gesture, per-camera state, Reset, capture snapshot, Fuji styling, and 390 × 844 / 320 × 568 fit checks. It uses an existing Puppeteer installation; set `PUPPETEER_MODULE` to that package's absolute directory if it is installed outside this project. Results and screenshots go to `outputs/adjustments-verification.json` and the adjacent PNG files. Stop the preview server after verification.
+With a web preview running, `node work/verify-minimal-v2.cjs` verifies top and lower control placement, the single camera entry, all five picker selections, all five frame shapes, square rotation disabling, flash cycling, thumbnail preview, and clipping in normal and adjustment states at all four sizes. It uses an existing Puppeteer installation; set `PUPPETEER_MODULE` to that package's absolute directory if it is installed outside this project. Set `CAMERA_URL` if the preview is not at `http://localhost:8081`. Results go to `outputs/minimal-v2-verification.json`; screenshots include `minimal-v2-portrait-390x844.png` and `minimal-v2-picker-390x844.png`. Stop the preview server after verification.
 
 Physical camera permission, flash hardware, front/back capture, and haptics should be inspected in Expo Go on a phone. Browser demo testing does not substitute for device verification.

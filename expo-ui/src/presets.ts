@@ -19,7 +19,7 @@ export type FilmPreset = {
 };
 
 export const presets = data as FilmPreset[];
-export const ratios: AspectRatio[] = ['16:9', '4:3', '1:1'];
+export const ratios: AspectRatio[] = ['4:3', '16:9', '1:1'];
 export const effectiveRatioLabel = (ratio: AspectRatio, orientation: FrameOrientation) => {
   const parts = ratio.split(':');
   return orientation === 'portrait' ? parts.reverse().join(':') : ratio;

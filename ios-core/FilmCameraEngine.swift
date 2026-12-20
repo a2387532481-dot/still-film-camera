@@ -178,6 +178,35 @@ final class FilmCameraEngine: NSObject {
         }
     }
 
+    /// Reconfigure the input on the session queue and restore it if the switch fails.
+    func flipCamera(completion: @escaping (Bool) -> Void) {
+        sessionQueue.async { [weak self] in
+            guard let self,
+                  let previous = self.captureSession.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first,
+                  let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video,
+                      position: previous.device.position == .back ? .front : .back),
+                  let next = try? AVCaptureDeviceInput(device: camera) else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+            self.captureSession.beginConfiguration()
+            self.captureSession.removeInput(previous)
+            let success = self.captureSession.canAddInput(next)
+            if success {
+                self.captureSession.addInput(next)
+            } else if self.captureSession.canAddInput(previous) {
+                self.captureSession.addInput(previous)
+            }
+            self.updateCaptureConnections()
+            self.captureSession.commitConfiguration()
+            // Do not display the previous camera's last frame during the switch.
+            self.textureLock.lock()
+            self.currentCameraTexture = nil
+            self.textureLock.unlock()
+            DispatchQueue.main.async { completion(success) }
+        }
+    }
+
     /// 切换 3D LUT 预设
     func loadLUT(named name: String) {
         do {
@@ -238,8 +267,12 @@ final class FilmCameraEngine: NSObject {
 
     private func updateCaptureConnections() {
         for output in [videoOutput, photoOutput] {
-            guard let connection = output.connection(with: .video), connection.isVideoOrientationSupported else { continue }
-            connection.videoOrientation = captureOrientation
+            guard let connection = output.connection(with: .video) else { continue }
+            if connection.isVideoOrientationSupported { connection.videoOrientation = captureOrientation }
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = captureSession.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first?.device.position == .front
+            }
         }
     }
 
@@ -321,7 +354,7 @@ final class FilmCameraEngine: NSObject {
     }
 
     /// 拍照：复用同一套 Metal Shader 渲染高分辨率成片
-    func capturePhoto(completion: @escaping (UIImage?) -> Void) {
+    func capturePhoto(flashMode: AVCaptureDevice.FlashMode = .auto, completion: @escaping (UIImage?) -> Void) {
         let settings = AVCapturePhotoSettings(format: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
@@ -346,6 +379,8 @@ final class FilmCameraEngine: NSObject {
                 self.finishPhotoCapture(with: nil, uniqueID: settings.uniqueID)
                 return
             }
+            let hasFlash = self.captureSession.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first?.device.hasFlash == true
+            settings.flashMode = hasFlash ? flashMode : .off
             self.photoOutput.capturePhoto(with: settings, delegate: self)
         }
     }

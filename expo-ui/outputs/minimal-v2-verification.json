@@ -1,0 +1,525 @@
+{
+  "checks": [
+    "Single camera entry opens all five presets; selecting Fuji NC updates it and dismisses the sheet.",
+    "All five presets can be selected and each dismisses the picker.",
+    "All five frame shapes fit their ratios, square disables rotation, and flash cycles through all three modes.",
+    "No viewport or ancestor clipping in normal and adjustment states at all four requested sizes; every picker option is reachable.",
+    "Shutter increments thumbnail badge; thumbnail opens photo preview."
+  ],
+  "layouts": [
+    {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "documentHeight": 844,
+      "top": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 54,
+        "right": 390,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 12,
+        "y": 676,
+        "width": 366,
+        "height": 48,
+        "right": 378,
+        "bottom": 724
+      },
+      "row": {
+        "x": 0,
+        "y": 732,
+        "width": 390,
+        "height": 100,
+        "right": 390,
+        "bottom": 832
+      },
+      "frame": {
+        "x": 24,
+        "y": 126,
+        "width": 342,
+        "height": 456,
+        "right": 366,
+        "bottom": 582
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前CPM35"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": false
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "documentHeight": 844,
+      "top": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 54,
+        "right": 390,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 12,
+        "y": 676,
+        "width": 366,
+        "height": 48,
+        "right": 378,
+        "bottom": 724
+      },
+      "row": {
+        "x": 0,
+        "y": 732,
+        "width": 390,
+        "height": 100,
+        "right": 390,
+        "bottom": 832
+      },
+      "frame": {
+        "x": 24,
+        "y": 126,
+        "width": 342,
+        "height": 456,
+        "right": 366,
+        "bottom": 582
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": false
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "documentWidth": 390,
+      "documentHeight": 844,
+      "top": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 54,
+        "right": 390,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 12,
+        "y": 576,
+        "width": 366,
+        "height": 48,
+        "right": 378,
+        "bottom": 624
+      },
+      "row": {
+        "x": 0,
+        "y": 732,
+        "width": 390,
+        "height": 100,
+        "right": 390,
+        "bottom": 832
+      },
+      "frame": {
+        "x": 24,
+        "y": 76,
+        "width": 342,
+        "height": 456,
+        "right": 366,
+        "bottom": 532
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": true
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "documentWidth": 844,
+      "documentHeight": 390,
+      "top": {
+        "x": 608,
+        "y": 0,
+        "width": 236,
+        "height": 54,
+        "right": 844,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 620,
+        "y": 155,
+        "width": 212,
+        "height": 48,
+        "right": 832,
+        "bottom": 203
+      },
+      "row": {
+        "x": 608,
+        "y": 304,
+        "width": 236,
+        "height": 78,
+        "right": 844,
+        "bottom": 382
+      },
+      "frame": {
+        "x": 174.25,
+        "y": 8,
+        "width": 259.5,
+        "height": 346,
+        "right": 433.75,
+        "bottom": 354
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": false
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "documentWidth": 844,
+      "documentHeight": 390,
+      "top": {
+        "x": 608,
+        "y": 0,
+        "width": 236,
+        "height": 54,
+        "right": 844,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 620,
+        "y": 111,
+        "width": 212,
+        "height": 48,
+        "right": 832,
+        "bottom": 159
+      },
+      "row": {
+        "x": 608,
+        "y": 304,
+        "width": 236,
+        "height": 78,
+        "right": 844,
+        "bottom": 382
+      },
+      "frame": {
+        "x": 174.25,
+        "y": 8,
+        "width": 259.5,
+        "height": 346,
+        "right": 433.75,
+        "bottom": 354
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": true
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "documentWidth": 320,
+      "documentHeight": 568,
+      "top": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 54,
+        "right": 320,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 12,
+        "y": 424,
+        "width": 296,
+        "height": 48,
+        "right": 308,
+        "bottom": 472
+      },
+      "row": {
+        "x": 0,
+        "y": 475,
+        "width": 320,
+        "height": 88,
+        "right": 320,
+        "bottom": 563
+      },
+      "frame": {
+        "x": 43.375,
+        "y": 76,
+        "width": 233.25,
+        "height": 311,
+        "right": 276.625,
+        "bottom": 387
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": false
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "documentWidth": 320,
+      "documentHeight": 568,
+      "top": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 54,
+        "right": 320,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 12,
+        "y": 324,
+        "width": 296,
+        "height": 48,
+        "right": 308,
+        "bottom": 372
+      },
+      "row": {
+        "x": 0,
+        "y": 475,
+        "width": 320,
+        "height": 88,
+        "right": 320,
+        "bottom": 563
+      },
+      "frame": {
+        "x": 80.875,
+        "y": 76,
+        "width": 158.25,
+        "height": 211,
+        "right": 239.125,
+        "bottom": 287
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": true
+    },
+    {
+      "width": 568,
+      "height": 320,
+      "documentWidth": 568,
+      "documentHeight": 320,
+      "top": {
+        "x": 364,
+        "y": 0,
+        "width": 204,
+        "height": 54,
+        "right": 568,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 376,
+        "y": 120,
+        "width": 180,
+        "height": 48,
+        "right": 556,
+        "bottom": 168
+      },
+      "row": {
+        "x": 364,
+        "y": 234,
+        "width": 204,
+        "height": 78,
+        "right": 568,
+        "bottom": 312
+      },
+      "frame": {
+        "x": 78.5,
+        "y": 8,
+        "width": 207,
+        "height": 276,
+        "right": 285.5,
+        "bottom": 284
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": false
+    },
+    {
+      "width": 568,
+      "height": 320,
+      "documentWidth": 568,
+      "documentHeight": 320,
+      "top": {
+        "x": 364,
+        "y": 0,
+        "width": 204,
+        "height": 54,
+        "right": 568,
+        "bottom": 54
+      },
+      "strip": {
+        "x": 376,
+        "y": 76,
+        "width": 180,
+        "height": 48,
+        "right": 556,
+        "bottom": 124
+      },
+      "row": {
+        "x": 364,
+        "y": 234,
+        "width": 204,
+        "height": 78,
+        "right": 568,
+        "bottom": 312
+      },
+      "frame": {
+        "x": 78.5,
+        "y": 8,
+        "width": 207,
+        "height": 276,
+        "right": 285.5,
+        "bottom": 284
+      },
+      "topButtons": [
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数"
+      ],
+      "toolButtons": [
+        "画幅比例 3:4，切换画幅比例",
+        "90度旋转画幅方向",
+        "闪光灯自动，切换闪光灯模式"
+      ],
+      "shutterButtons": [
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "选择相机，当前135 Half"
+      ],
+      "clipped": [],
+      "cameraButtonCount": 1,
+      "adjusted": true
+    }
+  ],
+  "screenshots": [
+    "minimal-v2-portrait-390x844.png",
+    "minimal-v2-picker-390x844.png",
+    "minimal-v2-844x390.png",
+    "minimal-v2-320x568.png",
+    "minimal-v2-568x320.png"
+  ],
+  "pageErrors": [],
+  "lastAction": "[role=\"button\"][aria-label=\"打开最近拍摄的照片，第1张\"]",
+  "passed": true
+}

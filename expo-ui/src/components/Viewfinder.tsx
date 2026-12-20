@@ -6,7 +6,7 @@ import { AspectRatio, FilmPreset, FrameOrientation, effectiveRatioLabel, ratioVa
 import { colors } from '../theme';
 import { FilmLook, sourceLook } from './FilmLook';
 import { FilmAdjustments } from '../adjustments';
-import { FlashMode } from './TopBar';
+import { FlashMode } from './LowerToolStrip';
 
 type Props = {
   preset: FilmPreset;
@@ -36,7 +36,7 @@ export function Viewfinder({ preset, adjustments, ratio, frameOrientation, dateS
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
     // Measure the center zone so the dock always keeps its own space.
-    const maxHeight = Math.max(1, bounds.height - (landscape ? 34 : 80));
+    const maxHeight = Math.max(1, bounds.height - (landscape ? 44 : 56));
     const horizontalMargin = landscape ? 28 : 48;
     const aspect = ratioValue(ratio, frameOrientation);
     const targetWidth = Math.min(Math.max(1, bounds.width - horizontalMargin), maxHeight * aspect);
