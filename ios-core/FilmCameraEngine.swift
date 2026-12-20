@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreImage
+import ImageIO
 import Metal
 import MetalKit
 import UIKit
@@ -75,6 +77,7 @@ final class FilmCameraEngine: NSObject {
     let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState
+    private lazy var ciContext = CIContext(mtlDevice: device, options: [.workingColorSpace: NSNull()])
     private var textureCache: CVMetalTextureCache?
 
     private var currentCameraTexture: MTLTexture?
@@ -506,6 +509,70 @@ final class FilmCameraEngine: NSObject {
         return SIMD2<Float>(outputAspect / sourceAspect, 1)
     }
 
+    /// Apply EXIF orientation & mirroring metadata from AVCapturePhoto.pixelBuffer on GPU.
+    /// AVCapturePhoto delivers raw sensor pixels and stores rotation/mirroring in kCGImagePropertyOrientation.
+    private func orientedTexture(from pixelBuffer: CVPixelBuffer,
+                                 orientation: CGImagePropertyOrientation) -> MTLTexture? {
+        if orientation == .up {
+            guard let cache = textureCache else { return nil }
+            let width = CVPixelBufferGetWidth(pixelBuffer)
+            let height = CVPixelBufferGetHeight(pixelBuffer)
+            var cvTextureOut: CVMetalTexture?
+            let status = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault,
+                cache,
+                pixelBuffer,
+                nil,
+                .bgra8Unorm,
+                width,
+                height,
+                0,
+                &cvTextureOut
+            )
+            guard status == kCVReturnSuccess, let cvTexture = cvTextureOut else { return nil }
+            return CVMetalTextureGetTexture(cvTexture)
+        }
+
+        let oriented = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
+        let extent = oriented.extent.integral
+        let width = Int(extent.width)
+        let height = Int(extent.height)
+        guard width > 0, height > 0 else { return nil }
+
+        let shifted = extent.origin == .zero
+            ? oriented
+            : oriented.transformed(by: CGAffineTransform(translationX: -extent.origin.x, y: -extent.origin.y))
+
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descriptor.usage = [.shaderWrite, .shaderRead]
+        descriptor.storageMode = .private
+
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let commandBuffer = commandQueue.makeCommandBuffer() else {
+            return nil
+        }
+
+        let destination = CIRenderDestination(mtlTexture: texture, commandBuffer: commandBuffer)
+        destination.isFlipped = true
+        destination.colorSpace = nil
+
+        do {
+            _ = try ciContext.startTask(toRender: shifted, to: destination)
+        } catch {
+            return nil
+        }
+
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        guard commandBuffer.status == .completed else { return nil }
+        return texture
+    }
+
     private func uiImage(from texture: MTLTexture) -> UIImage? {
         let width = texture.width
         let height = texture.height
@@ -619,31 +686,15 @@ extension FilmCameraEngine: AVCapturePhotoCaptureDelegate {
                      error: Error?) {
         let captureID = photo.resolvedSettings.uniqueID
         guard error == nil,
-              let pixelBuffer = photo.pixelBuffer,
-              let cache = textureCache else {
+              let pixelBuffer = photo.pixelBuffer else {
             finishPhotoCapture(with: nil, uniqueID: captureID)
             return
         }
 
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        var cvTextureOut: CVMetalTexture?
+        let orientationValue = (photo.metadata[kCGImagePropertyOrientation as String] as? NSNumber)?.uint32Value
+        let exifOrientation = orientationValue.flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
 
-        let status = CVMetalTextureCacheCreateTextureFromImage(
-            kCFAllocatorDefault,
-            cache,
-            pixelBuffer,
-            nil,
-            .bgra8Unorm,
-            width,
-            height,
-            0,
-            &cvTextureOut
-        )
-
-        guard status == kCVReturnSuccess,
-              let cvTexture = cvTextureOut,
-              let mtlTexture = CVMetalTextureGetTexture(cvTexture) else {
+        guard let mtlTexture = orientedTexture(from: pixelBuffer, orientation: exifOrientation) else {
             finishPhotoCapture(with: nil, uniqueID: captureID)
             return
         }
