@@ -3,5 +3,12 @@
   "compilerOptions": {
     "strict": true,
     "resolveJsonModule": true
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "work",
+    "outputs",
+    ".expo"
+  ]
 }

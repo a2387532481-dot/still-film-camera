@@ -90,6 +90,8 @@ final class FilmCameraEngine: NSObject {
     private var currentPresetID: String?
     private var currentAspectRatio: CameraPreset.AspectRatio = .fourByThree
     private var aspectRatioOverride: CameraPreset.AspectRatio?
+    private var isLandscapeOrientation = false
+    private var captureOrientation: AVCaptureVideoOrientation = .portrait
 
     /// Called on the main thread so the host can fit its preview to the effective crop.
     var onAspectRatioChange: ((CameraPreset.AspectRatio) -> Void)?
@@ -113,7 +115,7 @@ final class FilmCameraEngine: NSObject {
         let uniqueID: Int64
         let params: FilmParams
         let lutTexture: MTLTexture
-        let aspectRatio: CameraPreset.AspectRatio
+        let outputAspect: Double
         let completion: (UIImage?) -> Void
     }
     private var photoCaptureState: PhotoCaptureState?
@@ -190,8 +192,53 @@ final class FilmCameraEngine: NSObject {
         textureLock.lock()
         aspectRatioOverride = ratio
         currentAspectRatio = ratio
+        if let texture = currentCameraTexture {
+            storedParams.aspectScale = Self.aspectScale(
+                sourceWidth: texture.width, sourceHeight: texture.height,
+                outputAspect: Self.outputAspect(ratio, landscape: isLandscapeOrientation)
+            )
+        }
         textureLock.unlock()
         notifyAspectRatioChange(ratio)
+    }
+
+    /// Rotate both camera outputs and switch the selected crop to match the interface.
+    func setInterfaceOrientation(_ orientation: UIInterfaceOrientation) {
+        let videoOrientation: AVCaptureVideoOrientation
+        switch orientation {
+        case .landscapeLeft: videoOrientation = .landscapeLeft
+        case .landscapeRight: videoOrientation = .landscapeRight
+        default: videoOrientation = .portrait
+        }
+
+        textureLock.lock()
+        isLandscapeOrientation = orientation.isLandscape
+        let ratio = currentAspectRatio
+        if let texture = currentCameraTexture {
+            storedParams.aspectScale = Self.aspectScale(
+                sourceWidth: texture.width, sourceHeight: texture.height,
+                outputAspect: Self.outputAspect(ratio, landscape: isLandscapeOrientation)
+            )
+        }
+        textureLock.unlock()
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.captureOrientation = videoOrientation
+            self.updateCaptureConnections()
+        }
+        notifyAspectRatioChange(ratio)
+    }
+
+    private func updateCaptureConnections() {
+        for output in [videoOutput, photoOutput] {
+            guard let connection = output.connection(with: .video), connection.isVideoOrientationSupported else { continue }
+            connection.videoOrientation = captureOrientation
+        }
+    }
+
+    private static func outputAspect(_ ratio: CameraPreset.AspectRatio, landscape: Bool) -> Float {
+        Float(landscape ? ratio.widthToHeight : ratio.portraitWidthToHeight)
     }
 
     private func notifyAspectRatioChange(_ ratio: CameraPreset.AspectRatio) {
@@ -231,7 +278,7 @@ final class FilmCameraEngine: NSObject {
         if let texture = currentCameraTexture {
             storedParams.aspectScale = Self.aspectScale(
                 sourceWidth: texture.width, sourceHeight: texture.height,
-                outputAspect: Float(effectiveRatio.portraitWidthToHeight)
+                outputAspect: Self.outputAspect(effectiveRatio, landscape: isLandscapeOrientation)
             )
         }
         textureLock.unlock()
@@ -280,7 +327,8 @@ final class FilmCameraEngine: NSObject {
         }
         photoCaptureState = PhotoCaptureState(
             uniqueID: settings.uniqueID, params: storedParams, lutTexture: currentLUTTexture,
-            aspectRatio: currentAspectRatio, completion: completion
+            outputAspect: Double(Self.outputAspect(currentAspectRatio, landscape: isLandscapeOrientation)),
+            completion: completion
         )
         textureLock.unlock()
 
@@ -339,16 +387,12 @@ final class FilmCameraEngine: NSObject {
 
         if captureSession.canAddOutput(videoOutput) {
             captureSession.addOutput(videoOutput)
-            if let connection = videoOutput.connection(with: .video), connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait
-            }
+            updateCaptureConnections()
         }
 
         if captureSession.canAddOutput(photoOutput) {
             captureSession.addOutput(photoOutput)
-            if let connection = photoOutput.connection(with: .video), connection.isVideoOrientationSupported {
-                connection.videoOrientation = .portrait
-            }
+            updateCaptureConnections()
         }
 
         captureSession.commitConfiguration()
@@ -358,7 +402,7 @@ final class FilmCameraEngine: NSObject {
     // MARK: - 离屏渲染高分辨率照片
 
     private func renderOffscreen(sourceTexture: MTLTexture, state: PhotoCaptureState) -> UIImage? {
-        let outputAspect = state.aspectRatio.portraitWidthToHeight
+        let outputAspect = state.outputAspect
         let sourceAspect = Double(sourceTexture.width) / Double(sourceTexture.height)
         let width: Int
         let height: Int
@@ -496,13 +540,14 @@ extension FilmCameraEngine: MTKViewDelegate {
         let lutTex = currentLUTTexture
         var frameParams = storedParams
         let ratio = currentAspectRatio
+        let landscape = isLandscapeOrientation
         textureLock.unlock()
 
         guard let cameraTex else { return }
         // Use the same selected crop as the photo, independent of drawable resolution.
         frameParams.aspectScale = Self.aspectScale(
             sourceWidth: cameraTex.width, sourceHeight: cameraTex.height,
-            outputAspect: Float(ratio.portraitWidthToHeight)
+            outputAspect: Self.outputAspect(ratio, landscape: landscape)
         )
         frameParams.timeSeed = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 100.0))
 

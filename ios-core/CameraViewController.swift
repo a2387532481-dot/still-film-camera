@@ -13,6 +13,7 @@ final class CameraViewController: UIViewController {
     private let presetScrollView = UIScrollView()
     private let presetStackView = UIStackView()
     private let flashOverlay = UIView()
+    private let toastLabel = UILabel()
     private let shutterFeedback = UIImpactFeedbackGenerator(style: .medium)
     private var presetButtons: [UIButton] = []
     private var viewfinderAspectConstraint: NSLayoutConstraint?
@@ -25,9 +26,24 @@ final class CameraViewController: UIViewController {
     private let adjustmentHeading = UILabel()
     private let resetButton = UIButton(type: .system)
     private var dockHeightConstraint: NSLayoutConstraint?
+    private var adjustmentPanelHeightConstraint: NSLayoutConstraint?
+    private var adjustmentHeaderHeightConstraint: NSLayoutConstraint?
+    private var adjustmentRowHeightConstraints: [NSLayoutConstraint] = []
+    private var adjustmentPanelLeadingConstraint: NSLayoutConstraint?
+    private var adjustmentPanelTrailingConstraint: NSLayoutConstraint?
+    private var presetButtonWidthConstraints: [NSLayoutConstraint] = []
+    private var presetButtonHeightConstraints: [NSLayoutConstraint] = []
+    private var presetStackWidthConstraint: NSLayoutConstraint?
+    private var presetStackHeightConstraint: NSLayoutConstraint?
+    private var presetScrollHeightConstraint: NSLayoutConstraint?
+    private var viewfinderAspectIsLandscape = false
+    private var portraitLayoutConstraints: [NSLayoutConstraint] = []
+    private var landscapeLayoutConstraints: [NSLayoutConstraint] = []
+    private var isLandscapeLayout = false
+    private var toastWorkItem: DispatchWorkItem?
     private var adjustmentSliders: [UISlider] = []
     private var adjustmentValues: [UILabel] = []
-    private let adjustmentNames = ["Exposure", "Intensity", "Grain", "Vignette"]
+    private let adjustmentNames = ["曝光", "强度", "颗粒", "暗角"]
     private let adjustmentKeys: [WritableKeyPath<FilmAdjustments, Float>] = [
         \.exposureOffset, \.lutIntensity, \.grainIntensity, \.vignetteStrength
     ]
@@ -42,7 +58,7 @@ final class CameraViewController: UIViewController {
         btn.layer.borderWidth = 4
         btn.layer.borderColor = UIColor.systemGray4.cgColor
         btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.accessibilityLabel = "Take photo"
+        btn.accessibilityLabel = "拍摄照片"
         return btn
     }()
 
@@ -50,6 +66,7 @@ final class CameraViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
         configureTopBar()
+        configureToast()
 
         viewfinderArea.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(viewfinderArea)
@@ -70,14 +87,10 @@ final class CameraViewController: UIViewController {
         configureAdjustmentPanel()
         view.addSubview(shutterButton)
 
-        // Fit narrow screens and landscape layouts without squeezing the preset bar or shutter.
+        // Keep the camera preview centered while the controls move to a side rail in landscape.
         let preferredViewfinderWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor)
         preferredViewfinderWidth.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            viewfinderArea.topAnchor.constraint(equalTo: ratioButton.bottomAnchor, constant: 16),
-            viewfinderArea.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            viewfinderArea.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            viewfinderArea.bottomAnchor.constraint(equalTo: dockContent.topAnchor, constant: -16),
             mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
             mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
             mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor),
@@ -87,23 +100,44 @@ final class CameraViewController: UIViewController {
             flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
             flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor),
             flashOverlay.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor),
-            flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
+            flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor)
+        ])
 
+        portraitLayoutConstraints = [
+            viewfinderArea.topAnchor.constraint(equalTo: ratioButton.bottomAnchor, constant: 16),
+            viewfinderArea.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            viewfinderArea.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            viewfinderArea.bottomAnchor.constraint(equalTo: dockContent.topAnchor, constant: -16),
             dockContent.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             dockContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             dockContent.bottomAnchor.constraint(equalTo: shutterButton.topAnchor, constant: -18),
             presetScrollView.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor),
             presetScrollView.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor),
             presetScrollView.bottomAnchor.constraint(equalTo: dockContent.bottomAnchor),
-            presetScrollView.heightAnchor.constraint(equalToConstant: 52),
-
             shutterButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             shutterButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
             shutterButton.widthAnchor.constraint(equalToConstant: 68),
             shutterButton.heightAnchor.constraint(equalToConstant: 68)
-        ])
+        ]
+        landscapeLayoutConstraints = [
+            viewfinderArea.topAnchor.constraint(equalTo: ratioButton.bottomAnchor, constant: 10),
+            viewfinderArea.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            viewfinderArea.trailingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: -14),
+            viewfinderArea.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            dockContent.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            dockContent.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 66),
+            dockContent.widthAnchor.constraint(equalToConstant: 164),
+            dockContent.bottomAnchor.constraint(equalTo: shutterButton.topAnchor, constant: -10),
+            presetScrollView.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor),
+            presetScrollView.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor),
+            presetScrollView.topAnchor.constraint(equalTo: dockContent.topAnchor),
+            presetScrollView.bottomAnchor.constraint(equalTo: dockContent.bottomAnchor),
+            shutterButton.centerXAnchor.constraint(equalTo: dockContent.centerXAnchor),
+            shutterButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+            shutterButton.widthAnchor.constraint(equalToConstant: 62),
+            shutterButton.heightAnchor.constraint(equalToConstant: 62)
+        ]
         dockHeightConstraint = dockContent.heightAnchor.constraint(equalToConstant: 52)
-        dockHeightConstraint?.isActive = true
 
         shutterButton.addTarget(self, action: #selector(didTapShutter), for: .touchUpInside)
 
@@ -112,6 +146,9 @@ final class CameraViewController: UIViewController {
             guard let self else { return }
             self.updateViewfinderRatio(ratio, animated: self.view.window != nil)
         }
+        isLandscapeLayout = view.bounds.width > view.bounds.height
+        applyOrientationLayout(animated: false)
+        engine?.setInterfaceOrientation(currentInterfaceOrientation)
         engine?.setAspectRatio(selectedAspectRatio)
         updateViewfinderRatio(selectedAspectRatio, animated: false)
         shutterButton.isEnabled = engine != nil
@@ -138,6 +175,57 @@ final class CameraViewController: UIViewController {
         engine?.stopSession()
     }
 
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        [.portrait, .landscapeLeft, .landscapeRight]
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        let nextIsLandscape = size.width > size.height
+        coordinator.animate(alongsideTransition: { [weak self] _ in
+            guard let self else { return }
+            self.isLandscapeLayout = nextIsLandscape
+            self.applyOrientationLayout(animated: false)
+            self.view.layoutIfNeeded()
+        }, completion: { [weak self] _ in
+            guard let self else { return }
+            self.engine?.setInterfaceOrientation(self.currentInterfaceOrientation)
+            self.updateViewfinderRatio(self.selectedAspectRatio, animated: false)
+        })
+    }
+
+    private var currentInterfaceOrientation: UIInterfaceOrientation {
+        if let orientation = view.window?.windowScene?.interfaceOrientation, orientation != .unknown {
+            return orientation
+        }
+        return isLandscapeLayout ? .landscapeRight : .portrait
+    }
+
+    private func applyOrientationLayout(animated: Bool) {
+        NSLayoutConstraint.deactivate(portraitLayoutConstraints + landscapeLayoutConstraints)
+        NSLayoutConstraint.activate(isLandscapeLayout ? landscapeLayoutConstraints : portraitLayoutConstraints)
+        presetStackView.axis = isLandscapeLayout ? .vertical : .horizontal
+        presetStackView.spacing = isLandscapeLayout ? 6 : 10
+        presetScrollView.alwaysBounceHorizontal = !isLandscapeLayout
+        presetScrollView.alwaysBounceVertical = isLandscapeLayout
+        presetScrollHeightConstraint?.constant = 52
+        presetScrollHeightConstraint?.isActive = !isLandscapeLayout
+        presetStackHeightConstraint?.isActive = !isLandscapeLayout
+        presetStackWidthConstraint?.isActive = isLandscapeLayout
+        dockHeightConstraint?.isActive = !isLandscapeLayout
+        adjustmentPanelHeightConstraint?.constant = isLandscapeLayout ? 140 : 196
+        adjustmentPanelLeadingConstraint?.constant = isLandscapeLayout ? 6 : 24
+        adjustmentPanelTrailingConstraint?.constant = isLandscapeLayout ? -6 : -24
+        adjustmentHeaderHeightConstraint?.constant = isLandscapeLayout ? 28 : 36
+        adjustmentRowHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 28 : 40 }
+        presetButtonWidthConstraints.forEach { $0.constant = isLandscapeLayout ? 132 : 104 }
+        presetButtonHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 40 : 52 }
+        dockHeightConstraint?.constant = adjustButton.isSelected ? 196 : 52
+        presetScrollView.isHidden = adjustButton.isSelected
+        adjustmentPanel.isHidden = !adjustButton.isSelected
+        updateViewfinderRatio(selectedAspectRatio, animated: animated)
+    }
+
     private func configureTopBar() {
         cameraNameLabel.translatesAutoresizingMaskIntoConstraints = false
         cameraNameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
@@ -149,7 +237,7 @@ final class CameraViewController: UIViewController {
         ratioButton.setTitleColor(.white, for: .normal)
         ratioButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
         ratioButton.layer.cornerRadius = 14
-        ratioButton.accessibilityHint = "Cycle 16:9, 4:3, and 1:1 for any camera"
+        ratioButton.accessibilityHint = "切换 16:9、4:3 和 1:1 画幅"
         ratioButton.addTarget(self, action: #selector(didTapRatio), for: .touchUpInside)
         view.addSubview(ratioButton)
         adjustButton.translatesAutoresizingMaskIntoConstraints = false
@@ -157,7 +245,8 @@ final class CameraViewController: UIViewController {
         adjustButton.tintColor = .white
         adjustButton.backgroundColor = UIColor(white: 0.14, alpha: 1)
         adjustButton.layer.cornerRadius = 14
-        adjustButton.accessibilityLabel = "Adjust camera"
+        adjustButton.accessibilityLabel = "调节"
+        adjustButton.accessibilityHint = "调节曝光、强度、颗粒和暗角"
         adjustButton.addTarget(self, action: #selector(didTapAdjust), for: .touchUpInside)
         view.addSubview(adjustButton)
         NSLayoutConstraint.activate([
@@ -175,6 +264,37 @@ final class CameraViewController: UIViewController {
         ])
     }
 
+    private func configureToast() {
+        toastLabel.translatesAutoresizingMaskIntoConstraints = false
+        toastLabel.alpha = 0
+        toastLabel.textAlignment = .center
+        toastLabel.numberOfLines = 2
+        toastLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        toastLabel.textColor = .white
+        toastLabel.backgroundColor = UIColor(white: 0.16, alpha: 0.94)
+        toastLabel.layer.cornerRadius = 14
+        toastLabel.layer.masksToBounds = true
+        toastLabel.isAccessibilityElement = true
+        view.addSubview(toastLabel)
+        NSLayoutConstraint.activate([
+            toastLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            toastLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 62),
+            toastLabel.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -40),
+            toastLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 38)
+        ])
+    }
+
+    private func showToast(_ message: String) {
+        toastWorkItem?.cancel()
+        toastLabel.text = message
+        UIView.animate(withDuration: 0.18) { self.toastLabel.alpha = 1 }
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.22) { self?.toastLabel.alpha = 0 }
+        }
+        toastWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+    }
+
     @objc private func didTapRatio() {
         guard let index = captureRatios.firstIndex(of: selectedAspectRatio) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
@@ -182,15 +302,17 @@ final class CameraViewController: UIViewController {
     }
 
     private func updateViewfinderRatio(_ ratio: CameraPreset.AspectRatio, animated: Bool) {
-        guard selectedAspectRatio != ratio || viewfinderAspectConstraint == nil else { return }
+        guard selectedAspectRatio != ratio || viewfinderAspectConstraint == nil || viewfinderAspectIsLandscape != isLandscapeLayout else { return }
         if animated { view.layoutIfNeeded() }
         selectedAspectRatio = ratio
         ratioButton.setTitle(ratio.rawValue, for: .normal)
-        ratioButton.accessibilityLabel = "Aspect ratio \(ratio.rawValue)"
+        ratioButton.accessibilityLabel = "画幅比例 \(ratio.rawValue)"
         // Constraint multipliers are immutable; replace the previous ratio constraint.
         viewfinderAspectConstraint?.isActive = false
+        viewfinderAspectIsLandscape = isLandscapeLayout
         let constraint = mtkView.widthAnchor.constraint(
-            equalTo: mtkView.heightAnchor, multiplier: CGFloat(ratio.portraitWidthToHeight)
+            equalTo: mtkView.heightAnchor,
+            multiplier: CGFloat(isLandscapeLayout ? ratio.widthToHeight : ratio.portraitWidthToHeight)
         )
         viewfinderAspectConstraint = constraint
         constraint.isActive = true
@@ -213,12 +335,18 @@ final class CameraViewController: UIViewController {
         presetStackView.axis = .horizontal
         presetStackView.spacing = 10
         presetScrollView.addSubview(presetStackView)
+        let stackHeightConstraint = presetStackView.heightAnchor.constraint(equalTo: presetScrollView.frameLayoutGuide.heightAnchor)
+        presetStackHeightConstraint = stackHeightConstraint
+        presetStackWidthConstraint = presetStackView.widthAnchor.constraint(equalTo: presetScrollView.frameLayoutGuide.widthAnchor, constant: -24)
+        let scrollHeightConstraint = presetScrollView.heightAnchor.constraint(equalToConstant: 52)
+        presetScrollHeightConstraint = scrollHeightConstraint
         NSLayoutConstraint.activate([
             presetStackView.leadingAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.leadingAnchor, constant: 12),
             presetStackView.trailingAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.trailingAnchor, constant: -12),
             presetStackView.topAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.topAnchor),
             presetStackView.bottomAnchor.constraint(equalTo: presetScrollView.contentLayoutGuide.bottomAnchor),
-            presetStackView.heightAnchor.constraint(equalTo: presetScrollView.frameLayoutGuide.heightAnchor)
+            stackHeightConstraint,
+            scrollHeightConstraint
         ])
 
         for (index, preset) in presets.enumerated() {
@@ -233,11 +361,16 @@ final class CameraViewController: UIViewController {
             button.setTitleColor(.black, for: .selected)
             button.layer.cornerRadius = 12
             button.layer.borderWidth = 1
-            button.accessibilityLabel = "\(preset.name), \(preset.subtitle)"
-            button.accessibilityHint = "Apply camera preset"
+            button.accessibilityLabel = "\(preset.name)，\(preset.subtitle)"
+            button.accessibilityHint = "应用相机预设"
             button.addTarget(self, action: #selector(didTapPreset(_:)), for: .touchUpInside)
             presetStackView.addArrangedSubview(button)
-            button.widthAnchor.constraint(equalToConstant: 104).isActive = true
+            let widthConstraint = button.widthAnchor.constraint(equalToConstant: 104)
+            widthConstraint.isActive = true
+            presetButtonWidthConstraints.append(widthConstraint)
+            let heightConstraint = button.heightAnchor.constraint(equalToConstant: 52)
+            heightConstraint.isActive = true
+            presetButtonHeightConstraints.append(heightConstraint)
             presetButtons.append(button)
         }
     }
@@ -277,24 +410,28 @@ final class CameraViewController: UIViewController {
         adjustmentPanel.axis = .vertical
         adjustmentPanel.isHidden = true
         dockContent.addSubview(adjustmentPanel)
+        adjustmentPanelLeadingConstraint = adjustmentPanel.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: 24)
+        adjustmentPanelTrailingConstraint = adjustmentPanel.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor, constant: -24)
+        adjustmentPanelHeightConstraint = adjustmentPanel.heightAnchor.constraint(equalToConstant: 196)
         NSLayoutConstraint.activate([
-            adjustmentPanel.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: 24),
-            adjustmentPanel.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor, constant: -24),
+            adjustmentPanelLeadingConstraint!,
+            adjustmentPanelTrailingConstraint!,
             adjustmentPanel.topAnchor.constraint(equalTo: dockContent.topAnchor),
-            // Keep hidden rows at their natural height when the dock collapses to 52 pt.
-            adjustmentPanel.heightAnchor.constraint(equalToConstant: 196)
+            adjustmentPanelHeightConstraint!
         ])
         let header = UIStackView(arrangedSubviews: [adjustmentHeading, resetButton])
         header.axis = .horizontal
         header.alignment = .center
         adjustmentHeading.font = .systemFont(ofSize: 11, weight: .medium)
         adjustmentHeading.textColor = .lightGray
-        resetButton.setTitle("Reset", for: .normal)
+        resetButton.setTitle("重置", for: .normal)
+        resetButton.accessibilityLabel = "重置调节参数"
         resetButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
         resetButton.tintColor = .systemYellow
         resetButton.addTarget(self, action: #selector(didTapResetAdjustments), for: .touchUpInside)
         resetButton.widthAnchor.constraint(equalToConstant: 48).isActive = true
-        header.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        adjustmentHeaderHeightConstraint = header.heightAnchor.constraint(equalToConstant: 36)
+        adjustmentHeaderHeightConstraint?.isActive = true
         adjustmentPanel.addArrangedSubview(header)
 
         for index in adjustmentNames.indices {
@@ -320,7 +457,9 @@ final class CameraViewController: UIViewController {
             row.axis = .horizontal
             row.alignment = .center
             row.spacing = 10
-            row.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            let rowHeightConstraint = row.heightAnchor.constraint(equalToConstant: 40)
+            rowHeightConstraint.isActive = true
+            adjustmentRowHeightConstraints.append(rowHeightConstraint)
             adjustmentPanel.addArrangedSubview(row)
             adjustmentSliders.append(slider)
             adjustmentValues.append(value)
@@ -332,9 +471,9 @@ final class CameraViewController: UIViewController {
         adjustButton.isSelected.toggle()
         adjustmentPanel.isHidden = !adjustButton.isSelected
         presetScrollView.isHidden = adjustButton.isSelected
-        dockHeightConstraint?.constant = adjustButton.isSelected ? 196 : 52
+        if !isLandscapeLayout { dockHeightConstraint?.constant = adjustButton.isSelected ? 196 : 52 }
         adjustButton.tintColor = adjustButton.isSelected ? .systemYellow : .white
-        adjustButton.accessibilityValue = adjustButton.isSelected ? "Open" : "Closed"
+        adjustButton.accessibilityValue = adjustButton.isSelected ? "已展开" : "已收起"
         refreshAdjustmentPanel()
         UIView.animate(withDuration: 0.2) { self.view.layoutIfNeeded() }
     }
@@ -342,8 +481,8 @@ final class CameraViewController: UIViewController {
     private func refreshAdjustmentPanel() {
         let preset = presets[selectedPresetIndex]
         let adjustments = engine?.adjustments(for: preset) ?? FilmAdjustments(preset: preset)
-        adjustmentHeading.text = "\(preset.name) / Adjust"
-        resetButton.accessibilityLabel = "Reset \(preset.name) adjustments"
+        adjustmentHeading.text = "\(preset.name) · 调节"
+        resetButton.accessibilityLabel = "重置\(preset.name)的调节参数"
         for index in adjustmentSliders.indices {
             let value = adjustments[keyPath: adjustmentKeys[index]]
             adjustmentSliders[index].value = value
@@ -378,12 +517,23 @@ final class CameraViewController: UIViewController {
             self?.shutterButton.isEnabled = true
             self?.shutterFeedback.prepare()
             guard let image else { return }
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-                guard status == .authorized || status == .limited else { return }
-                DispatchQueue.main.async {
-                    UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                }
+            self?.saveImageToLibrary(image)
+        }
+    }
+
+    private func saveImageToLibrary(_ image: UIImage) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { self?.showToast("保存失败，请检查相册权限") }
+                return
             }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }, completionHandler: { [weak self] success, _ in
+                DispatchQueue.main.async {
+                    self?.showToast(success ? "已保存到相册" : "保存失败，请检查相册权限")
+                }
+            })
         }
     }
 

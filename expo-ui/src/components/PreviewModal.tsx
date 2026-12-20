@@ -1,44 +1,84 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CapturedFrame, formatDateStamp, ratioValue } from '../presets';
 import { colors, mono } from '../theme';
 import { FilmPhoto } from './FilmLook';
 
-export function PreviewModal({ frame, visible, onClose }: { frame: CapturedFrame; visible: boolean; onClose: () => void }) {
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'denied' | 'failed';
+
+type Props = {
+  frame: CapturedFrame;
+  visible: boolean;
+  saveStatus: SaveStatus;
+  onClose: () => void;
+  onSave: () => void;
+};
+
+export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Props) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const photoWidth = Math.max(1, Math.min(width - insets.left - insets.right - 48, 440, Math.max(1, height - insets.top - insets.bottom - 220) * ratioValue(frame.ratio)));
+  const landscape = width > height;
+  const availableWidth = width - insets.left - insets.right - (landscape ? 276 : 48);
+  const availableHeight = height - insets.top - insets.bottom - (landscape ? 104 : 210);
+  const photoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * ratioValue(frame.ratio)));
+  const saveLabel = frame.isMock
+    ? '示例画面无法保存'
+    : saveStatus === 'saving' ? '正在保存…'
+    : saveStatus === 'saved' ? '重新保存到相册'
+    : saveStatus === 'denied' ? '检查相册权限'
+    : '保存到相册';
+
+  const saveButton = <Pressable testID="save-to-library" accessibilityRole="button" accessibilityLabel={frame.isMock ? '示例画面无法保存到相册' : saveLabel} disabled={frame.isMock || saveStatus === 'saving'} onPress={onSave} style={({ pressed }) => [styles.saveButton, (frame.isMock || saveStatus === 'saving') && styles.disabled, pressed && { opacity: 0.75 }]}>
+    <Ionicons name={frame.isMock ? 'image-outline' : saveStatus === 'saved' ? 'checkmark-circle-outline' : 'download-outline'} size={18} color={colors.cream} />
+    <Text numberOfLines={1} style={styles.actionText}>{saveLabel}</Text>
+  </Pressable>;
+  const backButton = <Pressable accessibilityRole="button" accessibilityLabel="返回拍摄" onPress={onClose} style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}>
+    <Ionicons name="camera-outline" size={18} color={colors.cream} /><Text style={styles.actionText}>返回拍摄</Text>
+  </Pressable>;
+
   return <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.heading}>Latest frame</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close photo preview" onPress={onClose} style={styles.close}><Ionicons name="close" size={23} color={colors.cream} /></Pressable>
+        <Text style={styles.heading}>照片预览</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭照片预览" onPress={onClose} style={styles.close}><Ionicons name="close" size={23} color={colors.cream} /></Pressable>
       </View>
-      <View style={styles.content}>
+      <View style={[styles.content, landscape && styles.landscapeContent]}>
         <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: ratioValue(frame.ratio) }]}>
           <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
         </View>
-        <Text style={styles.caption}>{frame.preset.name} ? {frame.ratio}</Text>
-        {frame.isMock && <Text style={styles.sample}>Sample capture</Text>}
+        <View style={[styles.details, landscape && styles.landscapeDetails]}>
+          <Text style={styles.caption}>{frame.preset.name} · {frame.ratio}</Text>
+          {frame.isMock && <Text style={styles.sample}>{frame.number === 0 ? '暂无照片 · 示例画面' : '示例画面'}</Text>}
+          {!frame.isMock && saveStatus === 'saved' && <Text style={styles.saved}>已保存到相册</Text>}
+          {!frame.isMock && saveStatus === 'failed' && <Text style={styles.sample}>保存失败，请检查相册权限</Text>}
+          {!frame.isMock && Platform.OS === 'web' && <Text style={styles.sample}>网页预览无法保存到设备相册</Text>}
+          {landscape && <View style={styles.landscapeActions}>{saveButton}{backButton}</View>}
+        </View>
       </View>
-      <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}>
-        <Ionicons name="camera-outline" size={18} color={colors.cream} /><Text style={styles.backText}>Back to camera</Text>
-      </Pressable>
+      {!landscape && <View style={styles.actions}>{saveButton}{backButton}</View>}
     </SafeAreaView>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: 24, height: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  header: { paddingHorizontal: 24, height: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { fontSize: 18, fontWeight: '600', color: colors.cream },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised, borderRadius: 22 },
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  landscapeContent: { flexDirection: 'row', gap: 20, paddingHorizontal: 16 },
   photo: { overflow: 'hidden', borderRadius: 4 },
-  caption: { marginTop: 20, fontFamily: mono, fontSize: 12, color: colors.cream },
-  sample: { marginTop: 8, fontSize: 11, color: colors.muted },
-  backButton: { marginHorizontal: 24, marginBottom: 18, minHeight: 48, borderRadius: 16, backgroundColor: colors.raised, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
-  backText: { fontWeight: '600', fontSize: 12, color: colors.cream },
+  details: { alignItems: 'center', minHeight: 54 },
+  landscapeDetails: { width: 204, alignItems: 'stretch', justifyContent: 'center', gap: 9 },
+  caption: { marginTop: 16, fontFamily: mono, fontSize: 12, color: colors.cream, textAlign: 'center' },
+  sample: { marginTop: 8, fontSize: 11, color: colors.muted, textAlign: 'center' },
+  saved: { marginTop: 8, fontSize: 11, color: colors.amber, textAlign: 'center' },
+  actions: { gap: 6, marginHorizontal: 24, marginBottom: 6 },
+  landscapeActions: { gap: 8, marginTop: 8 },
+  saveButton: { minHeight: 42, paddingHorizontal: 16, borderRadius: 15, backgroundColor: '#4a4938', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  backButton: { minHeight: 42, paddingHorizontal: 16, borderRadius: 15, backgroundColor: colors.raised, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
+  actionText: { fontWeight: '600', fontSize: 12, color: colors.cream },
+  disabled: { opacity: 0.55 },
 });

@@ -1,0 +1,131 @@
+{
+  "orientations": [
+    {
+      "name": "portrait",
+      "width": 390,
+      "height": 844,
+      "base": {
+        "text": "CPM35\n4:3\n\n自动\n\n日期\n\n翻转\n\n调节\n'26 12 20\n\n开启相机\nCPM35\n暖调日常 35mm\nFuji NC\n经典负片胶片\nD Classic\n柔和怀旧方画幅\nCCD-R\n清透便携数码\n135 Half\n复古高颗粒半格\n",
+        "width": 390,
+        "height": 844,
+        "scrollWidth": 390,
+        "scrollHeight": 844,
+        "out": []
+      },
+      "adjustment": {
+        "text": "调节 · CPM35\n重置\n曝光\n+0.10\n强度\n100%\n颗粒\n43%\n暗角\n36%",
+        "out": false,
+        "bounds": {
+          "x": 0,
+          "y": 552,
+          "width": 390,
+          "height": 180,
+          "top": 552,
+          "right": 390,
+          "bottom": 732,
+          "left": 0
+        }
+      },
+      "previewLabels": [
+        "画幅比例 4:3，切换画幅比例",
+        "闪光灯自动，切换闪光灯模式",
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数",
+        "开启相机",
+        "重置CPM35的调节参数",
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "打开相册胶卷",
+        "关闭照片预览",
+        "示例画面无法保存到相册",
+        "返回拍摄"
+      ]
+    },
+    {
+      "name": "landscape",
+      "width": 844,
+      "height": 390,
+      "base": {
+        "text": "'26 12 20\n\n开启相机\nCPM35\n4:3\n\n自动\n\n日期\n\n翻转\n\n调节\nCPM35\nFuji NC\nD Classic\nCCD-R\n135 Half\n",
+        "width": 844,
+        "height": 390,
+        "scrollWidth": 844,
+        "scrollHeight": 390,
+        "out": []
+      },
+      "adjustment": {
+        "text": "调节 · CPM35\n重置\n曝光\n+0.10\n强度\n100%\n颗粒\n43%\n暗角\n36%",
+        "out": false,
+        "bounds": {
+          "x": 608.6666870117188,
+          "y": 127.5,
+          "width": 235.33334350585938,
+          "height": 144,
+          "top": 127.5,
+          "right": 844.0000305175781,
+          "bottom": 271.5,
+          "left": 608.6666870117188
+        }
+      },
+      "previewLabels": [
+        "开启相机",
+        "画幅比例 4:3，切换画幅比例",
+        "闪光灯自动，切换闪光灯模式",
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数",
+        "重置CPM35的调节参数",
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "打开相册胶卷",
+        "关闭照片预览",
+        "示例画面无法保存到相册",
+        "返回拍摄"
+      ]
+    },
+    {
+      "name": "landscape-compact",
+      "width": 568,
+      "height": 320,
+      "base": {
+        "text": "'26 12 20\n\n开启相机\nCPM35\n4:3\n\n自动\n\n日期\n\n翻转\n\n调节\nCPM35\nFuji NC\nD Classic\nCCD-R\n135 Half\n",
+        "width": 568,
+        "height": 320,
+        "scrollWidth": 568,
+        "scrollHeight": 320,
+        "out": []
+      },
+      "adjustment": {
+        "text": "调节 · CPM35\n重置\n曝光\n+0.10\n强度\n100%\n颗粒\n43%\n暗角\n36%",
+        "out": false,
+        "bounds": {
+          "x": 364.66668701171875,
+          "y": 92.5,
+          "width": 203.33334350585938,
+          "height": 144,
+          "top": 92.5,
+          "right": 568.0000305175781,
+          "bottom": 236.5,
+          "left": 364.66668701171875
+        }
+      },
+      "previewLabels": [
+        "开启相机",
+        "画幅比例 4:3，切换画幅比例",
+        "闪光灯自动，切换闪光灯模式",
+        "日期水印开启",
+        "翻转前后摄像头",
+        "调节相机参数",
+        "重置CPM35的调节参数",
+        "打开示例照片预览",
+        "拍摄示例照片",
+        "打开相册胶卷",
+        "关闭照片预览",
+        "示例画面无法保存到相册",
+        "返回拍摄"
+      ]
+    }
+  ],
+  "consoleErrors": []
+}

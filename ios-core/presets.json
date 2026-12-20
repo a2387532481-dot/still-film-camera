@@ -2,7 +2,7 @@
   {
     "id": "cpm35",
     "name": "CPM35",
-    "subtitle": "Warm everyday 35mm",
+    "subtitle": "暖调日常 35mm",
     "lutFileName": "CPM35.cube",
     "lutIntensity": 1.0,
     "grainIntensity": 0.065,
@@ -17,7 +17,7 @@
   {
     "id": "fuji-nc",
     "name": "Fuji NC",
-    "subtitle": "Classic Neg film",
+    "subtitle": "经典负片胶片",
     "lutFileName": "FujiNC.cube",
     "lutIntensity": 0.92,
     "grainIntensity": 0.045,
@@ -32,7 +32,7 @@
   {
     "id": "d-classic",
     "name": "D Classic",
-    "subtitle": "Soft nostalgic square",
+    "subtitle": "柔和怀旧方画幅",
     "lutFileName": "DClassic.cube",
     "lutIntensity": 0.85,
     "grainIntensity": 0.045,
@@ -47,7 +47,7 @@
   {
     "id": "ccd-r",
     "name": "CCD-R",
-    "subtitle": "Crisp pocket digital",
+    "subtitle": "清透便携数码",
     "lutFileName": "CCD-R.cube",
     "lutIntensity": 0.9,
     "grainIntensity": 0.018,
@@ -62,7 +62,7 @@
   {
     "id": "135-half",
     "name": "135 Half",
-    "subtitle": "Grainy half-frame memories",
+    "subtitle": "复古高颗粒半格",
     "lutFileName": "135Half.cube",
     "lutIntensity": 0.95,
     "grainIntensity": 0.1,

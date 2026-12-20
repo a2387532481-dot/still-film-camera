@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Still — Film Camera",
+    "name": "Still 胶片相机",
     "slug": "still-film-camera",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#191c19",
@@ -11,16 +11,33 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Let Still use your camera to capture a little everyday nostalgia.",
+          "cameraPermission": "允许 Still 使用相机拍摄照片。",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许 Still 访问您的照片。",
+          "savePhotosPermission": "允许 Still 将拍摄的照片保存到相册。",
+          "isAccessMediaLocationEnabled": false
         }
       ],
       "expo-font"
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "允许 Still 将拍摄的照片保存到相册。",
+        "NSPhotoLibraryUsageDescription": "用于保存拍摄的照片到相册。"
+      }
     },
     "android": {
+      "permissions": [
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#191c19",
         "foregroundImage": "./assets/android-icon-foreground.png",

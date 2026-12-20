@@ -10,22 +10,23 @@ type Props = {
   disabled: boolean;
   onChange: (key: keyof FilmAdjustments, value: number) => void;
   onReset: () => void;
+  landscape?: boolean;
 };
 
-export function AdjustmentPanel({ cameraName, values, disabled, onChange, onReset }: Props) {
-  return <View testID="adjustment-panel" style={styles.panel}>
+export function AdjustmentPanel({ cameraName, values, disabled, onChange, onReset, landscape = false }: Props) {
+  return <View testID="adjustment-panel" style={[styles.panel, landscape && styles.landscapePanel]}>
     <View style={styles.header}>
-      <Text numberOfLines={1} style={styles.heading}>{cameraName} / Adjust</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Reset ${cameraName} adjustments`} disabled={disabled} onPress={onReset} style={styles.reset}>
-        <Text style={styles.resetText}>Reset</Text>
+      <Text numberOfLines={1} style={styles.heading}>调节 · {cameraName}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`重置${cameraName}的调节参数`} disabled={disabled} onPress={onReset} style={styles.reset}>
+        <Text style={styles.resetText}>重置</Text>
       </Pressable>
     </View>
-    {adjustmentControls.map((control) => <AdjustmentSlider key={control.key} control={control} value={values[control.key]} disabled={disabled} onChange={(value) => onChange(control.key, value)} />)}
+    {adjustmentControls.map((control) => <AdjustmentSlider key={control.key} control={control} value={values[control.key]} disabled={disabled} landscape={landscape} onChange={(value) => onChange(control.key, value)} />)}
   </View>;
 }
 
-function AdjustmentSlider({ control, value, disabled, onChange }: {
-  control: Control; value: number; disabled: boolean; onChange: (value: number) => void;
+function AdjustmentSlider({ control, value, disabled, landscape, onChange }: {
+  control: Control; value: number; disabled: boolean; landscape: boolean; onChange: (value: number) => void;
 }) {
   const track = useRef<React.ComponentRef<typeof View>>(null);
   const geometry = useRef({ left: 0, width: 1 });
@@ -69,8 +70,8 @@ function AdjustmentSlider({ control, value, disabled, onChange }: {
       }
     },
   } : {};
-  return <View style={[styles.row, disabled && { opacity: 0.4 }]}>
-    <Text style={styles.label}>{control.label}</Text>
+  return <View style={[styles.row, landscape && styles.landscapeRow, disabled && { opacity: 0.4 }]}>
+    <Text style={[styles.label, landscape && styles.landscapeLabel]}>{control.label}</Text>
     <View ref={track} testID={`slider-${control.key}`} accessibilityRole="adjustable" accessibilityLabel={control.label}
       accessibilityState={{ disabled }} aria-valuemin={control.min} aria-valuemax={control.max} aria-valuenow={value} aria-valuetext={formatAdjustment(control.key, value)}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -80,21 +81,25 @@ function AdjustmentSlider({ control, value, disabled, onChange }: {
       <View pointerEvents="none" style={[styles.fill, { width: `${fraction * 100}%` }]} />
       <View pointerEvents="none" style={[styles.thumb, { left: `${fraction * 100}%` }]} />
     </View>
-    <Text testID={`value-${control.key}`} style={styles.value}>{formatAdjustment(control.key, value)}</Text>
+    <Text testID={`value-${control.key}`} style={[styles.value, landscape && styles.landscapeValue]}>{formatAdjustment(control.key, value)}</Text>
   </View>;
 }
 
 const styles = StyleSheet.create({
   panel: { paddingHorizontal: 22 },
+  landscapePanel: { paddingHorizontal: 8 },
   header: { height: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heading: { flex: 1, color: colors.muted, fontSize: 11, letterSpacing: 0.3 },
   reset: { height: 36, minWidth: 48, alignItems: 'flex-end', justifyContent: 'center' },
   resetText: { color: colors.amber, fontSize: 11, fontWeight: '600' },
   row: { height: 36, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  landscapeRow: { height: 27, gap: 6 },
   label: { width: 58, fontSize: 11, color: colors.cream },
+  landscapeLabel: { width: 34, fontSize: 10 },
   trackTarget: { flex: 1, height: 36, justifyContent: 'center', cursor: 'pointer' },
   track: { height: 3, borderRadius: 2, backgroundColor: colors.line },
   fill: { position: 'absolute', height: 3, borderRadius: 2, backgroundColor: colors.amber },
   thumb: { position: 'absolute', width: 14, height: 14, marginLeft: -7, borderRadius: 7, backgroundColor: colors.cream },
   value: { width: 44, textAlign: 'right', fontFamily: mono, fontSize: 10, color: colors.cream },
+  landscapeValue: { width: 38, fontSize: 9 },
 });

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -13,7 +14,7 @@ import { colors, mono } from './src/theme';
 import { TopBar, FlashMode } from './src/components/TopBar';
 import { Viewfinder } from './src/components/Viewfinder';
 import { PresetSelector } from './src/components/PresetSelector';
-import { PreviewModal } from './src/components/PreviewModal';
+import { PreviewModal, SaveStatus } from './src/components/PreviewModal';
 import { FilmPhoto } from './src/components/FilmLook';
 import { defaultAdjustments, FilmAdjustments } from './src/adjustments';
 import { AdjustmentPanel } from './src/components/AdjustmentPanel';
@@ -27,7 +28,10 @@ function FilmCamera() {
   const [adjustmentsByCamera, setAdjustmentsByCamera] = useState<Record<string, FilmAdjustments>>({});
   const [adjustmentsVisible, setAdjustmentsVisible] = useState(false);
   const adjustments = adjustmentsByCamera[preset.id] ?? defaultAdjustments(preset);
-  const compact = useWindowDimensions().height < 700;
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  const compact = !landscape && height < 700;
+  const railWidth = width < 620 ? 204 : 236;
   const [ratio, setRatio] = useState<AspectRatio>('4:3');
   const [flash, setFlash] = useState<FlashMode>('auto');
   const [wantsDate, setWantsDate] = useState(true);
@@ -39,15 +43,27 @@ function FilmCamera() {
   const [previewVisible, setPreviewVisible] = useState(false);
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [active, setActive] = useState(AppState.currentState === 'active');
   const [frame, setFrame] = useState<CapturedFrame>({ preset: presets[0], adjustments: defaultAdjustments(presets[0]), ratio: '4:3', dateStamp: true, capturedAt: new Date(), isMock: true, number: 0 });
   const cameraRef = useRef<CameraView>(null);
   const captureLock = useRef(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [shutterOpacity] = useState(() => new Animated.Value(0));
   const [shutterScale] = useState(() => new Animated.Value(1));
   const [thumbnailScale] = useState(() => new Animated.Value(1));
   const dateEnabled = wantsDate && preset.supportsDateStamp;
   const live = !!permission?.granted && !cameraError;
+
+  const showToast = (text: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setMessage(text);
+    toastTimer.current = setTimeout(() => setMessage(null), 2800);
+  };
+
+  React.useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
 
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -74,16 +90,38 @@ function FilmCamera() {
         setCameraError(null);
         setCameraReady(false);
       } else if (permission && !permission.canAskAgain && !permission.granted) {
-        if (Platform.OS === 'web') setMessage('Allow camera access in your browser site settings, then reload.');
+        if (Platform.OS === 'web') showToast('请在浏览器设置中允许相机权限');
         else await Linking.openSettings();
       } else {
         const result = await requestPermission();
-        if (!result.granted) setMessage('Camera access is off. Sample capture is available.');
+        if (!result.granted) showToast('相机权限已关闭，可使用示例拍摄');
       }
     } catch {
-      setMessage('Camera unavailable. Sample capture is available.');
+      showToast('相机暂不可用，可使用示例拍摄');
     } finally {
       setRequesting(false);
+    }
+  };
+
+  const savePhoto = async (uri: string) => {
+    if (Platform.OS === 'web') {
+      showToast('网页预览无法保存到设备相册');
+      return;
+    }
+    setSaveStatus('saving');
+    try {
+      const result = await MediaLibrary.requestPermissionsAsync(true);
+      if (!result.granted) {
+        setSaveStatus('denied');
+        showToast('请在系统设置中允许相册权限');
+        return;
+      }
+      await MediaLibrary.saveToLibraryAsync(uri);
+      setSaveStatus('saved');
+      showToast('已保存到相册');
+    } catch {
+      setSaveStatus('failed');
+      showToast('保存失败，请检查相册权限');
     }
   };
 
@@ -100,21 +138,24 @@ function FilmCamera() {
       const capturedAt = new Date();
       let uri: string | undefined;
       if (live) {
-        if (!cameraRef.current) throw new Error('Camera is not ready');
+        if (!cameraRef.current) throw new Error('camera-not-ready');
         const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
-        if (!photo?.uri) throw new Error('No photo returned');
+        if (!photo?.uri) throw new Error('photo-not-returned');
         uri = photo.uri;
       }
       const number = count + 1;
       setFrame({ uri, preset, adjustments: { ...adjustments }, ratio, dateStamp: dateEnabled, capturedAt, isMock: !live, number });
+      setSaveStatus('idle');
       setCount(number);
       setMessage(null);
+      if (uri) void savePhoto(uri);
+      else showToast('当前为示例预览，开启相机后可保存真实照片');
       Animated.sequence([
         Animated.spring(thumbnailScale, { toValue: 1.13, speed: 25, bounciness: 5, useNativeDriver: useNativeAnimations }),
         Animated.spring(thumbnailScale, { toValue: 1, speed: 20, bounciness: 4, useNativeDriver: useNativeAnimations }),
       ]).start();
     } catch {
-      setMessage('Could not capture. Try again.');
+      showToast('拍摄失败，请重试');
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     } finally {
       captureLock.current = false;
@@ -122,56 +163,66 @@ function FilmCamera() {
     }
   };
 
-  const permissionLabel = requesting ? 'Opening…' : cameraError ? 'Retry camera' : permission && !permission.canAskAgain && !permission.granted ? 'Open settings' : 'Enable camera';
+  const permissionLabel = requesting ? '正在打开…' : cameraError ? '重试相机' : permission && !permission.canAskAgain && !permission.granted ? '打开设置' : '开启相机';
   const openPreview = () => {
     selectionHaptic();
     setCameraReady(false);
     setPreviewVisible(true);
   };
+  const topBar = <TopBar preset={preset} ratio={ratio} flash={flash} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
+    adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
+    onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
+    onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }}
+    onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
+    onFlip={() => { selectionHaptic(); setCameraReady(false); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
+  const adjustmentPanel = <AdjustmentPanel landscape={landscape} cameraName={preset.name} values={adjustments} disabled={busy}
+    onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
+    onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />;
+  const presetsControl = <PresetSelector landscape={landscape} selected={preset} onSelect={choosePreset} disabled={busy} />;
+  const shutterRow = <View style={[styles.shutterRow, compact && styles.compactShutterRow, landscape && styles.landscapeShutterRow]}>
+    <Animated.View style={{ transform: [{ scale: thumbnailScale }] }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={count ? `打开最近拍摄的照片，第${count}张` : '打开示例照片预览'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, landscape && styles.landscapeThumbnail, pressed && { opacity: 0.65 }]}>
+        <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} />
+        {count > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>}
+      </Pressable>
+    </Animated.View>
+    <Animated.View style={{ transform: [{ scale: shutterScale }] }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={live ? '拍摄照片' : '拍摄示例照片'} accessibilityState={{ disabled: busy || (live && !cameraReady), busy }} disabled={busy || (live && !cameraReady)} onPress={() => { void takePhoto(); }}
+        onPressIn={() => Animated.spring(shutterScale, { toValue: 0.94, useNativeDriver: useNativeAnimations, speed: 35 }).start()}
+        onPressOut={() => Animated.spring(shutterScale, { toValue: 1, useNativeDriver: useNativeAnimations, speed: 20 }).start()} style={[styles.shutterOuter, landscape && styles.landscapeShutterOuter]}>
+        <View style={styles.shutterInner}>{busy && <ActivityIndicator color="#6b705e" size="small" />}</View>
+      </Pressable>
+    </Animated.View>
+    <Pressable accessibilityRole="button" accessibilityLabel="打开相册胶卷" disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.reelButton, landscape && styles.landscapeReelButton, pressed && { opacity: 0.65 }]}>
+      <Ionicons name="film-outline" size={25} color={colors.cream} />
+    </Pressable>
+  </View>;
 
   return <SafeAreaView style={styles.safe}>
     <StatusBar style="light" />
-    <View style={styles.cameraBody}>
-      <TopBar preset={preset} ratio={ratio} flash={flash} dateStamp={dateEnabled} disabled={busy}
-        adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
-        onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
-        onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }}
-        onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
-        onFlip={() => { selectionHaptic(); setCameraReady(false); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />
-      <Viewfinder preset={preset} adjustments={adjustments} ratio={ratio} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
-        facing={facing} flash={flash} live={live} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
-        onReady={() => setCameraReady(true)}
-        onError={(error) => { setCameraError(error); setCameraReady(false); setMessage('Camera unavailable. Sample capture is available.'); }}
-        onPermission={() => { void enableCamera(); }} permissionLabel={permissionLabel} busy={busy || requesting} />
-      <View style={[styles.dock, compact && styles.compactDock]}>
-        {adjustmentsVisible ? <AdjustmentPanel cameraName={preset.name} values={adjustments} disabled={busy}
-          onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
-          onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />
-          : <PresetSelector selected={preset} onSelect={choosePreset} disabled={busy} />}
-        <View style={[styles.shutterRow, compact && styles.compactShutterRow]}>
-          <Animated.View style={{ transform: [{ scale: thumbnailScale }] }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={count ? `Open latest photo, frame ${count}` : 'Open sample photo preview'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, pressed && { opacity: 0.65 }]}>
-              <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} />
-              {count > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>}
-            </Pressable>
-          </Animated.View>
-          <Animated.View style={{ transform: [{ scale: shutterScale }] }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={live ? 'Take photo' : 'Take demo photo'} accessibilityState={{ disabled: busy || (live && !cameraReady), busy }} disabled={busy || (live && !cameraReady)} onPress={() => { void takePhoto(); }}
-              onPressIn={() => Animated.spring(shutterScale, { toValue: 0.94, useNativeDriver: useNativeAnimations, speed: 35 }).start()}
-              onPressOut={() => Animated.spring(shutterScale, { toValue: 1, useNativeDriver: useNativeAnimations, speed: 20 }).start()} style={styles.shutterOuter}>
-              <View style={styles.shutterInner}>{busy && <ActivityIndicator color="#6b705e" size="small" />}</View>
-            </Pressable>
-          </Animated.View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open film reel" disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.reelButton, pressed && { opacity: 0.65 }]}>
-            <Ionicons name="film-outline" size={25} color={colors.cream} />
-          </Pressable>
-        </View>
-        {message && <Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
+    <View style={[styles.cameraBody, landscape && { maxWidth: '100%', flexDirection: 'row' }]}>
+      <View style={styles.viewfinderColumn}>
+        {!landscape && topBar}
+        <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
+          facing={facing} flash={flash} live={live} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
+          onReady={() => setCameraReady(true)}
+          onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用，可使用示例拍摄'); }}
+          onPermission={() => { void enableCamera(); }} permissionLabel={permissionLabel} busy={busy || requesting} />
       </View>
+      {landscape
+        ? <View style={[styles.landscapeRail, { width: railWidth }]}>
+          {topBar}
+          <View style={styles.landscapeRailMiddle}>{adjustmentsVisible ? adjustmentPanel : presetsControl}</View>
+          {shutterRow}
+        </View>
+        : <View style={[styles.dock, compact && styles.compactDock]}>
+          {adjustmentsVisible ? adjustmentPanel : presetsControl}
+          {shutterRow}
+        </View>}
+      {message && <View pointerEvents="none" style={[styles.toast, landscape && styles.landscapeToast]}><Text numberOfLines={2} accessibilityLiveRegion="polite" style={styles.toastText}>{message}</Text></View>}
     </View>
-    <PreviewModal frame={frame} visible={previewVisible} onClose={() => setPreviewVisible(false)} />
+    <PreviewModal frame={frame} visible={previewVisible} saveStatus={saveStatus} onClose={() => setPreviewVisible(false)} onSave={() => { if (frame.uri) void savePhoto(frame.uri); }} />
   </SafeAreaView>;
-
 }
 
 export default function App() {
@@ -181,15 +232,24 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   cameraBody: { flex: 1, minHeight: 0, width: '100%', maxWidth: 520, alignSelf: 'center' },
-  dock: { backgroundColor: colors.panel, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 12, paddingBottom: 14 },
-  compactDock: { paddingTop: 4, paddingBottom: 8 },
+  viewfinderColumn: { flex: 1, minWidth: 0, minHeight: 0 },
+  dock: { backgroundColor: colors.panel, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 10, paddingBottom: 12 },
+  compactDock: { paddingTop: 3, paddingBottom: 5 },
+  landscapeRail: { flexShrink: 0, minHeight: 0, backgroundColor: colors.panel, borderLeftWidth: 1, borderLeftColor: '#32362e', justifyContent: 'space-between', paddingBottom: 3 },
+  landscapeRailMiddle: { flex: 1, minHeight: 0, justifyContent: 'center' },
   compactShutterRow: { height: 80, marginTop: 8 },
-  shutterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 42, height: 88, marginTop: 16 },
+  shutterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 42, height: 88, marginTop: 12 },
+  landscapeShutterRow: { height: 66, marginTop: 0, paddingHorizontal: 10, justifyContent: 'space-around' },
   thumbnailButton: { width: 48, height: 48, borderRadius: 12, padding: 3, backgroundColor: '#4a5042', overflow: 'hidden' },
+  landscapeThumbnail: { width: 38, height: 38, borderRadius: 10 },
   countBadge: { position: 'absolute', bottom: 2, right: 2, borderRadius: 5, paddingVertical: 2, paddingHorizontal: 4, backgroundColor: '#191c19cc' },
   countText: { color: colors.cream, fontFamily: mono, fontSize: 8 },
   shutterOuter: { width: 80, height: 80, borderRadius: 40, borderWidth: 2, borderColor: '#c3c6b6', padding: 5, backgroundColor: '#171b15', boxShadow: '0px 4px 10px #00000040' },
+  landscapeShutterOuter: { width: 58, height: 58, borderRadius: 29, padding: 4 },
   shutterInner: { flex: 1, borderRadius: 35, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream, borderWidth: 2, borderTopColor: '#fffbea', borderLeftColor: '#f6f3df', borderRightColor: '#c0beaa', borderBottomColor: '#a5a891' },
   reelButton: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.raised },
-  feedback: { height: 24, fontSize: 10, lineHeight: 12, color: colors.muted, textAlign: 'center', marginTop: 8, paddingHorizontal: 24 },
+  landscapeReelButton: { width: 38, height: 38, borderRadius: 12 },
+  toast: { position: 'absolute', top: 70, left: 28, right: 28, zIndex: 10, minHeight: 38, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: '#30342eee', borderWidth: 1, borderColor: '#555849' },
+  landscapeToast: { top: 8, left: 12, right: 12 },
+  toastText: { color: colors.cream, fontSize: 11, textAlign: 'center' },
 });

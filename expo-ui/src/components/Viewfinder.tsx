@@ -24,9 +24,10 @@ type Props = {
   onPermission: () => void;
   permissionLabel: string;
   busy: boolean;
+  landscape?: boolean;
 };
 
-export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flash, live, paused, cameraRef, shutterOpacity, onReady, onError, onPermission, permissionLabel, busy }: Props) {
+export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flash, live, paused, cameraRef, shutterOpacity, onReady, onError, onPermission, permissionLabel, busy, landscape = false }: Props) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [frameWidth] = useState(() => new Animated.Value(0));
   const [frameHeight] = useState(() => new Animated.Value(0));
@@ -34,8 +35,9 @@ export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flas
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
     // Measure the center zone so the dock always keeps its own space.
-    const maxHeight = Math.max(1, bounds.height - 80);
-    const targetWidth = Math.min(Math.max(1, bounds.width - 48), maxHeight * ratioValue(ratio));
+    const maxHeight = Math.max(1, bounds.height - (landscape ? 34 : 80));
+    const horizontalMargin = landscape ? 28 : 48;
+    const targetWidth = Math.min(Math.max(1, bounds.width - horizontalMargin), maxHeight * ratioValue(ratio));
     const duration = measured.current ? 280 : 0;
     measured.current = true;
     const animation = Animated.parallel([
@@ -44,10 +46,10 @@ export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flas
     ]);
     animation.start();
     return () => animation.stop();
-  }, [ratio, bounds, frameWidth, frameHeight]);
+  }, [ratio, bounds, frameWidth, frameHeight, landscape]);
 
   return <View style={styles.container} onLayout={({ nativeEvent: { layout } }) => setBounds({ width: layout.width, height: layout.height })}>
-    <View style={styles.frameStage}>
+    <View style={[styles.frameStage, landscape && styles.landscapeFrameStage]}>
       <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${ratio}`} style={[styles.frame, { width: frameWidth, height: frameHeight }]}>
         <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments)]}>
           <Image source={samplePhoto} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, facing === 'front' && { transform: [{ scaleX: -1 }] }]} resizeMode="cover" />
@@ -57,7 +59,7 @@ export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flas
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#fffef7', opacity: shutterOpacity }]} />
       </Animated.View>
     </View>
-    <View style={styles.permissionSlot}>
+    <View style={[styles.permissionSlot, landscape && styles.landscapePermissionSlot]}>
       {!live && <Pressable accessibilityRole="button" accessibilityLabel={permissionLabel} disabled={busy} onPress={onPermission} style={({ pressed }) => [styles.permissionButton, pressed && { opacity: 0.6 }]}>
         <Ionicons name="camera-outline" size={15} color={colors.muted} /><Text style={styles.permissionText}>{permissionLabel}</Text>
       </Pressable>}
@@ -68,8 +70,10 @@ export function Viewfinder({ preset, adjustments, ratio, dateStamp, facing, flas
 const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
   frameStage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 16 },
+  landscapeFrameStage: { paddingTop: 0 },
   frame: { borderRadius: 4, overflow: 'hidden', backgroundColor: '#303c39' },
-  permissionSlot: { height: 48, alignItems: 'center', justifyContent: 'center' },
-  permissionButton: { minHeight: 44, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  permissionSlot: { height: 28, alignItems: 'center', justifyContent: 'center' },
+  landscapePermissionSlot: { height: 28 },
+  permissionButton: { minHeight: 28, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   permissionText: { color: colors.muted, fontSize: 11 },
 });

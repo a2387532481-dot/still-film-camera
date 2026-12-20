@@ -4,10 +4,10 @@ import { FilmPreset } from './presets';
 export type FilmAdjustments = Pick<FilmPreset, 'exposureOffset' | 'lutIntensity' | 'grainIntensity' | 'vignetteStrength'>;
 
 export const adjustmentControls = [
-  { key: 'exposureOffset', label: 'Exposure', min: -1, max: 1, step: 0.01 },
-  { key: 'lutIntensity', label: 'Intensity', min: 0, max: 1, step: 0.01 },
-  { key: 'grainIntensity', label: 'Grain', min: 0, max: 0.15, step: 0.0015 },
-  { key: 'vignetteStrength', label: 'Vignette', min: 0, max: 1, step: 0.01 },
+  { key: 'exposureOffset', label: '曝光', min: -1, max: 1, step: 0.01 },
+  { key: 'lutIntensity', label: '强度', min: 0, max: 1, step: 0.01 },
+  { key: 'grainIntensity', label: '颗粒', min: 0, max: 0.15, step: 0.0015 },
+  { key: 'vignetteStrength', label: '暗角', min: 0, max: 1, step: 0.01 },
 ] as const;
 
 export function defaultAdjustments(preset: FilmPreset): FilmAdjustments {
