@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Still — Film Camera",
+    "slug": "still-film-camera",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#191c19",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Let Still use your camera to capture a little everyday nostalgia.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-font"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#191c19",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

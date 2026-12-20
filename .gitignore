@@ -1,0 +1,19 @@
+# Dependencies & build artifacts
+node_modules/
+.expo/
+dist/
+work/
+outputs/chrome-check/
+npm-debug.log*
+yarn-debug.log*
+
+# Xcode / iOS
+*.xcworkspace
+!default.xcworkspace
+xcuserdata/
+DerivedData/
+.build/
+
+# OS
+.DS_Store
+Thumbs.db

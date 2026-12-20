@@ -1,0 +1,208 @@
+{
+  "viewport": "390x844",
+  "combinations": [
+    {
+      "camera": "CPM35",
+      "ratio": "16:9",
+      "finder": [
+        342,
+        192.375
+      ],
+      "captured": [
+        342,
+        192.375
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "CPM35",
+      "ratio": "4:3",
+      "finder": [
+        342,
+        256.5
+      ],
+      "captured": [
+        342,
+        256.5
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "CPM35",
+      "ratio": "1:1",
+      "finder": [
+        342,
+        342
+      ],
+      "captured": [
+        342,
+        342
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "Fuji NC",
+      "ratio": "16:9",
+      "finder": [
+        342,
+        192.375
+      ],
+      "captured": [
+        342,
+        192.375
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "Fuji NC",
+      "ratio": "4:3",
+      "finder": [
+        342,
+        256.5
+      ],
+      "captured": [
+        342,
+        256.5
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "Fuji NC",
+      "ratio": "1:1",
+      "finder": [
+        342,
+        342
+      ],
+      "captured": [
+        342,
+        342
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "D Classic",
+      "ratio": "16:9",
+      "finder": [
+        342,
+        192.375
+      ],
+      "captured": [
+        342,
+        192.375
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "D Classic",
+      "ratio": "4:3",
+      "finder": [
+        342,
+        256.5
+      ],
+      "captured": [
+        342,
+        256.5
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "D Classic",
+      "ratio": "1:1",
+      "finder": [
+        342,
+        342
+      ],
+      "captured": [
+        342,
+        342
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "CCD-R",
+      "ratio": "16:9",
+      "finder": [
+        342,
+        192.375
+      ],
+      "captured": [
+        342,
+        192.375
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "CCD-R",
+      "ratio": "4:3",
+      "finder": [
+        342,
+        256.5
+      ],
+      "captured": [
+        342,
+        256.5
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "CCD-R",
+      "ratio": "1:1",
+      "finder": [
+        342,
+        342
+      ],
+      "captured": [
+        342,
+        342
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "135 Half",
+      "ratio": "16:9",
+      "finder": [
+        342,
+        192.375
+      ],
+      "captured": [
+        342,
+        192.375
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "135 Half",
+      "ratio": "4:3",
+      "finder": [
+        342,
+        256.5
+      ],
+      "captured": [
+        342,
+        256.5
+      ],
+      "shutterBottom": 794
+    },
+    {
+      "camera": "135 Half",
+      "ratio": "1:1",
+      "finder": [
+        342,
+        342
+      ],
+      "captured": [
+        342,
+        342
+      ],
+      "shutterBottom": 794
+    }
+  ],
+  "runtimeErrors": [],
+  "extraChecks": [
+    "Ratio persists across presets",
+    "Captured look and ratio remain frozen",
+    "All ratios fit 320x568 and 390x760",
+    "All controls stay in bounds",
+    "Date, flash cycle, flip and CCD date availability"
+  ]
+}

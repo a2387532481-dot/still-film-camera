@@ -1,0 +1,109 @@
+{
+  "checks": [
+    {
+      "name": "Fuji NC sand tint and charcoal/slate card",
+      "card": {
+        "background": "rgb(44, 50, 57)",
+        "border": "rgb(181, 189, 198)"
+      },
+      "look": {
+        "source-look": {
+          "opacity": "1",
+          "filter": "brightness(1.01396) contrast(1.0736)",
+          "color": "rgba(0, 0, 0, 0)"
+        },
+        "film-tint": {
+          "opacity": "0.09",
+          "filter": "none",
+          "color": "rgb(200, 150, 116)"
+        },
+        "film-grain": {
+          "opacity": "0.09",
+          "filter": "none",
+          "color": "rgba(0, 0, 0, 0)"
+        },
+        "film-vignette": {
+          "opacity": "0.24",
+          "filter": "none",
+          "color": "rgba(0, 0, 0, 0)"
+        }
+      }
+    },
+    {
+      "name": "zero clipping 390x844",
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "scrollHeight": 844
+    },
+    {
+      "name": "tap/drag, four live effects and independent retention for all five cameras",
+      "values": {
+        "fuji-nc": {
+          "exposureOffset": 0.65,
+          "lutIntensity": 0.42,
+          "grainIntensity": 0.1095,
+          "vignetteStrength": 0.61
+        },
+        "cpm35": {
+          "exposureOffset": 0.5,
+          "lutIntensity": 0.49,
+          "grainIntensity": 0.0975,
+          "vignetteStrength": 0.55
+        },
+        "d-classic": {
+          "exposureOffset": 0.34,
+          "lutIntensity": 0.56,
+          "grainIntensity": 0.0855,
+          "vignetteStrength": 0.49
+        },
+        "ccd-r": {
+          "exposureOffset": 0.17,
+          "lutIntensity": 0.63,
+          "grainIntensity": 0.0735,
+          "vignetteStrength": 0.43
+        },
+        "135-half": {
+          "exposureOffset": 0.02,
+          "lutIntensity": 0.7,
+          "grainIntensity": 0.0615,
+          "vignetteStrength": 0.37
+        }
+      }
+    },
+    {
+      "name": "Reset is per camera and capture retains shutter-time settings"
+    },
+    {
+      "name": "all slider endpoints and keyboard adjustment"
+    },
+    {
+      "name": "zero clipping 320x568",
+      "width": 320,
+      "height": 568,
+      "scrollWidth": 320,
+      "scrollHeight": 568
+    },
+    {
+      "name": "zero clipping 320x568 after touch drag",
+      "width": 320,
+      "height": 568,
+      "scrollWidth": 320,
+      "scrollHeight": 568
+    },
+    {
+      "name": "touch dragging on 320x568"
+    },
+    {
+      "name": "Reset restores exact catalog defaults for all five cameras"
+    }
+  ],
+  "screenshots": [
+    "fuji-nc-balanced-390x844.png",
+    "fuji-nc-adjustments-390x844.png",
+    "fuji-nc-adjusted-capture-390x844.png",
+    "adjustments-320x568.png",
+    "fuji-nc-adjustments-320x568.png"
+  ],
+  "consoleErrors": []
+}
