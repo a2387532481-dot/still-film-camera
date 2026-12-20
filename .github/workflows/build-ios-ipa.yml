@@ -1,0 +1,66 @@
+name: Build Native iOS IPA (Still)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios-core/**'
+      - '.github/workflows/build-ios-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios-core
+        run: xcodegen generate
+
+      - name: Build unsigned Still.app (Release / iphoneos)
+        working-directory: ios-core
+        run: |
+          xcodebuild \
+            -project Still.xcodeproj \
+            -scheme Still \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Still.ipa
+        working-directory: ios-core
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Still.app Payload/Still.app
+          zip -r -y Still.ipa Payload
+          ls -lh Still.ipa
+
+      - name: Upload Still.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Still-iOS-IPA
+          path: ios-core/Still.ipa
+
+      - name: Publish Still.ipa to GitHub Release (latest-ipa)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest-ipa >/dev/null 2>&1; then
+            gh release upload latest-ipa ios-core/Still.ipa --clobber
+          else
+            gh release create latest-ipa ios-core/Still.ipa \
+              --title "Still 原生版 iOS 安装包 (IPA)" \
+              --notes "由 GitHub Actions 云端 macOS 自动编译的未签名原生 Swift + Metal 安装包。在 Windows 下载后使用 Sideloadly 拖入并用免费 Apple ID 签名即可安装到 iPhone。"
+          fi

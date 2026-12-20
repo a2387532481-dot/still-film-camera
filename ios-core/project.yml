@@ -1,0 +1,31 @@
+name: Still
+options:
+  bundleIdPrefix: com.stillfilm
+  deploymentTarget:
+    iOS: "15.0"
+
+targets:
+  Still:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: .
+        excludes:
+          - "scripts/**"
+          - "work/**"
+          - "README.md"
+          - "project.yml"
+          - "Info.plist"
+    settings:
+      base:
+        INFOPLIST_FILE: Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: com.stillfilm.camera
+        PRODUCT_NAME: Still
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: "NO"
