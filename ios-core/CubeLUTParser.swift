@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import simd
 
 /// 3D LUT 解析与纹理生成工具
 /// 支持标准 `.cube` 格式（如 DaVinci Resolve / Lightroom 导出的 32x32x32 或 64x64x64 LUT）
