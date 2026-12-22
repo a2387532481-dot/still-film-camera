@@ -96,6 +96,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     private let locationManager = CLLocationManager()
     private var latestLocation: CLLocation?
     private var smoothedRoll: Double = 0
+    private var levelBaseAngle: Double = 0
     private var levelIsActive = false
     private var dateEnabled: Bool { wantsDate && presets[selectedPresetIndex].supportsDateStamp }
 
@@ -662,7 +663,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
             levelOverlay.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor),
             levelOverlay.centerYAnchor.constraint(equalTo: mtkView.centerYAnchor),
             levelOverlay.widthAnchor.constraint(equalToConstant: 104),
-            levelOverlay.heightAnchor.constraint(equalToConstant: 56),
+            levelOverlay.heightAnchor.constraint(equalToConstant: 104),
             levelBarView.centerXAnchor.constraint(equalTo: levelOverlay.centerXAnchor),
             levelBarView.centerYAnchor.constraint(equalTo: levelOverlay.centerYAnchor),
             levelBarView.widthAnchor.constraint(equalToConstant: 48),
@@ -686,8 +687,36 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
             let gravity = motion.gravity
             guard hypot(gravity.x, gravity.y) > 0.12 else { return }
             let raw = atan2(gravity.x, -gravity.y)
-            let nearest = (raw / (.pi / 2)).rounded() * (.pi / 2)
-            let angle = raw - nearest
+            let uiLandscape = self.currentInterfaceOrientation.isLandscape
+            var targetBase = self.levelBaseAngle
+            if uiLandscape {
+                targetBase = 0
+            } else {
+                let ax = abs(gravity.x)
+                let ay = abs(gravity.y)
+                if abs(targetBase) < 0.1 {
+                    if ax > ay * 1.18 { targetBase = gravity.x < 0 ? .pi / 2 : -.pi / 2 }
+                } else {
+                    if ay > ax * 1.18 {
+                        targetBase = 0
+                    } else if ax > ay * 1.18 {
+                        targetBase = gravity.x < 0 ? .pi / 2 : -.pi / 2
+                    }
+                }
+            }
+            if abs(targetBase - self.levelBaseAngle) > 0.01 {
+                self.levelBaseAngle = targetBase
+                self.smoothedRoll = 0
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+                    self.levelOverlay.transform = CGAffineTransform(rotationAngle: CGFloat(targetBase))
+                }
+            }
+            let reference = uiLandscape ? (raw / (.pi / 2)).rounded() * (.pi / 2) : -self.levelBaseAngle
+            var angle = raw - reference
+            while angle > .pi { angle -= 2 * .pi }
+            while angle < -.pi { angle += 2 * .pi }
+            if angle > .pi / 2 { angle -= .pi }
+            if angle < -.pi / 2 { angle += .pi }
             self.smoothedRoll = self.smoothedRoll * 0.55 + angle * 0.45
             let degrees = self.smoothedRoll * 180 / .pi
             let level = abs(degrees) <= 1.5
