@@ -256,7 +256,10 @@ function FilmCamera() {
         <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
           facing={facing} flash={flash} live={live} checkingPermission={checkingPermission} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
           framing={framing} onFramingChange={setFraming} onResetFraming={() => setFraming({ zoom: 1, panX: 0, panY: 0 })}
-          onAdjustment={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
+          onAdjustment={(key, value) => {
+            const clamped = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+            setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: clamped } }));
+          }}
           onAdvancedToggle={() => setAdjustmentsVisible((value) => !value)}
           onReady={() => setCameraReady(true)}
           onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用'); }}

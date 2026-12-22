@@ -167,17 +167,12 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         let zoom = engine.currentZoomScale
         focalPill.setTitle("\(Int((26 * zoom).rounded()))", for: .normal)
         let bounds = mtkView.bounds.insetBy(dx: 1, dy: 1)
-        let params = engine.params
-        let pan = engine.currentPanOffset
-        let dx = CGFloat(pan.x / max(params.aspectScale.x, 0.001)) * bounds.width
-        let dy = CGFloat(pan.y / max(params.aspectScale.y, 0.001)) * bounds.height
         let rectWidth = bounds.width / CGFloat(zoom)
         let rectHeight = bounds.height / CGFloat(zoom)
-        let rawX = bounds.midX - rectWidth / 2 + dx
-        let rawY = bounds.midY - rectHeight / 2 + dy
-        let clampedX = min(max(rawX, bounds.minX), bounds.maxX - rectWidth)
-        let clampedY = min(max(rawY, bounds.minY), bounds.maxY - rectHeight)
-        let rect = CGRect(x: clampedX, y: clampedY, width: rectWidth, height: rectHeight)
+        let rect = CGRect(x: bounds.midX - rectWidth / 2,
+                          y: bounds.midY - rectHeight / 2,
+                          width: rectWidth,
+                          height: rectHeight)
         let activeZoom = zoom > 1.01
         let maskPath = UIBezierPath(rect: bounds)
         maskPath.append(UIBezierPath(roundedRect: rect, cornerRadius: 12))
@@ -200,7 +195,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         brightlineGrid.isHidden = !gridButton.isSelected
         focalLabel.text = "\(Int((26 * zoom).rounded()))mm"
         focalLabel.isHidden = !activeZoom
-        focalCenterConstraint?.constant = rect.midX - mtkView.bounds.midX
+        focalCenterConstraint?.constant = 0
         focalTopConstraint?.constant = max(8, rect.minY - 24)
     }
 
@@ -511,50 +506,24 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func configureFramingGestures() {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-        pan.minimumNumberOfTouches = 1
-        pan.maximumNumberOfTouches = 2
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(didDoubleTapViewfinder))
         doubleTap.numberOfTapsRequired = 2
-        [pinch, pan, doubleTap].forEach {
+        [pinch, doubleTap].forEach {
             $0.delegate = self
             mtkView.addGestureRecognizer($0)
         }
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer)
-            || (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
     }
 
     @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
         guard let engine else { return }
         if recognizer.state == .began { pinchStartZoom = engine.currentZoomScale }
         if recognizer.state == .began || recognizer.state == .changed {
-            let result = engine.updateFraming(zoomScale: pinchStartZoom * Float(recognizer.scale), panDeltaInView: .zero)
+            let result = engine.setFraming(zoomScale: pinchStartZoom * Float(recognizer.scale), panOffset: .zero)
             updateBrightlineOverlay()
             showFramingBadge(result.zoomScale)
         } else if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed {
             scheduleFramingBadgeFade()
         }
-    }
-
-    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
-        guard let engine else { return }
-        let zoom = engine.currentZoomScale
-        guard zoom > 1.01 || recognizer.numberOfTouches > 1 else { return }
-        let translation = recognizer.translation(in: mtkView)
-        recognizer.setTranslation(.zero, in: mtkView)
-        let size = mtkView.bounds.size
-        guard size.width > 0, size.height > 0 else { return }
-        let result = engine.updateFraming(
-            zoomScale: zoom,
-            panDeltaInView: SIMD2<Float>(Float(translation.x / size.width), Float(translation.y / size.height))
-        )
-        if recognizer.state == .began || recognizer.state == .changed { showFramingBadge(result.zoomScale) }
-        updateBrightlineOverlay()
-        if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed { scheduleFramingBadgeFade() }
     }
 
     @objc private func didDoubleTapViewfinder() {

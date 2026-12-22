@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/refs, react-hooks/purity */
-import React, { RefObject, useEffect, useRef, useState } from 'react';
+import React, { RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraType, CameraView } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
@@ -85,50 +85,32 @@ export function Viewfinder({
   const liveRef = useRef(live);
   liveRef.current = live;
   const panResponder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (event, state) => liveRef.current && (event.nativeEvent.touches.length >= 2 || Math.abs(state.dx) + Math.abs(state.dy) > 4),
-    onPanResponderGrant: (event, state) => {
+    onStartShouldSetPanResponder: (event) => liveRef.current && event.nativeEvent.touches.length >= 2,
+    onMoveShouldSetPanResponder: (event) => liveRef.current && event.nativeEvent.touches.length >= 2,
+    onPanResponderGrant: (event) => {
       gesture.startZoom = framingRef.current.zoom;
       gesture.startDistance = distance(event.nativeEvent.touches);
-      gesture.lastDx = state.dx;
-      gesture.lastDy = state.dy;
       gesture.startTime = Date.now();
     },
-    onPanResponderMove: (event, state) => {
+    onPanResponderMove: (event) => {
       const touches = event.nativeEvent.touches;
-      const current = framingRef.current;
-      let hasPinch = false;
-      let zoom = current.zoom;
-      if (touches.length >= 2) {
-        const dist = distance(touches);
-        if (gesture.startDistance === 0) {
-          gesture.startDistance = dist;
-          gesture.startZoom = current.zoom;
-        } else {
-          hasPinch = true;
-          zoom = gesture.startZoom * dist / gesture.startDistance;
-        }
-      } else {
+      if (touches.length < 2) {
         gesture.startDistance = 0;
+        return;
       }
-      const canPan = hasPinch || touches.length >= 2 || current.zoom > 1.01;
-      const dx = state.dx - gesture.lastDx;
-      const dy = state.dy - gesture.lastDy;
-      gesture.lastDx = state.dx;
-      gesture.lastDy = state.dy;
-      if (!canPan) return;
-      const next = clampFraming({ zoom, panX: current.panX + dx / Math.max(frameSize.current.width, 1), panY: current.panY + dy / Math.max(frameSize.current.height, 1) });
+      const dist = distance(touches);
+      if (gesture.startDistance === 0) {
+        gesture.startDistance = dist;
+        gesture.startZoom = framingRef.current.zoom;
+        return;
+      }
+      const zoom = gesture.startZoom * dist / gesture.startDistance;
+      const next = clampFraming({ zoom, panX: 0, panY: 0 });
       onFramingChange(next);
       showBadge();
     },
-    onPanResponderRelease: (event, state) => {
+    onPanResponderRelease: () => {
       gesture.startDistance = 0;
-      const moved = Math.abs(state.dx) + Math.abs(state.dy);
-      const now = Date.now();
-      if (moved < 12 && now - gesture.startTime < 300) {
-        if (now - gesture.lastTap < 320) resetFraming();
-        gesture.lastTap = now;
-      }
       fadeBadge();
     },
     onPanResponderTerminate: () => {
@@ -169,7 +151,7 @@ export function Viewfinder({
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front'} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </Animated.View>
         {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} framing />}
-        {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} panX={framing.panX} panY={framing.panY} grid={gridVisible} size={frameSize.current} />}
+        {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} grid={gridVisible} size={frameSize.current} />}
         <Pressable accessibilityRole="button" accessibilityLabel="更多设置" onPress={() => { onAdvancedToggle?.(); }} style={styles.moreButton}>
           <Ionicons name="ellipsis-horizontal" size={20} color="#ffffffbb" />
         </Pressable>
@@ -205,12 +187,12 @@ export function Viewfinder({
   </View>;
 }
 
-function Brightline({ zoom, panX, panY, grid, size }: { zoom: number; panX: number; panY: number; grid: boolean; size: { width: number; height: number } }) {
+function Brightline({ zoom, grid, size }: { zoom: number; grid: boolean; size: { width: number; height: number } }) {
   const activeZoom = zoom > 1.01;
   const width = activeZoom ? size.width / zoom : size.width;
   const height = activeZoom ? size.height / zoom : size.height;
-  const left = activeZoom ? Math.max(0, Math.min(size.width - width, size.width / 2 + panX * size.width - width / 2)) : 0;
-  const top = activeZoom ? Math.max(0, Math.min(size.height - height, size.height / 2 + panY * size.height - height / 2)) : 0;
+  const left = activeZoom ? (size.width - width) / 2 : 0;
+  const top = activeZoom ? (size.height - height) / 2 : 0;
   return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
     {activeZoom && <>
       <View style={[styles.dim, { left: 0, top: 0, width: size.width, height: top }]} />
@@ -226,14 +208,45 @@ function Brightline({ zoom, panX, panY, grid, size }: { zoom: number; panX: numb
 }
 
 function QuickSlider({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
-  const [width, setWidth] = useState(1);
-  const responder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (event) => onChange((event.nativeEvent.locationX / width) * 2 - 1),
-    onPanResponderMove: (event) => onChange(Math.max(-1, Math.min(1, (event.nativeEvent.locationX / width) * 2 - 1))),
-  })).current;
-  return <View style={styles.quickBar}><Text style={styles.quickLabel}>{label}</Text><View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={styles.quickTrack} {...responder.panHandlers}><View style={[styles.quickFill, { width: `${(value + 1) * 50}%` }]} /></View><Text style={styles.quickValue}>{value >= 0 ? '+' : ''}{value.toFixed(1)}</Text></View>;
+  const trackRef = useRef<React.ComponentRef<typeof View>>(null);
+  const geometry = useRef({ left: 0, width: 1 });
+  const latestOnChange = useRef(onChange);
+  useLayoutEffect(() => { latestOnChange.current = onChange; }, [onChange]);
+  const clamped = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+  const fraction = (clamped + 1) / 2;
+  const responder = useMemo(() => {
+    const update = (pageX: number) => {
+      const progress = Math.max(0, Math.min(1, (pageX - geometry.current.left) / geometry.current.width));
+      const raw = progress * 2 - 1;
+      const stepped = Math.round(raw / 0.05) * 0.05;
+      latestOnChange.current(Math.max(-1, Math.min(1, Number(stepped.toFixed(2)))));
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (event) => {
+        const pageX = event.nativeEvent.pageX;
+        trackRef.current?.measureInWindow((left, _top, width) => {
+          geometry.current = { left, width: Math.max(1, width) };
+          update(pageX);
+        });
+      },
+      onPanResponderMove: (_event, state) => update(state.moveX),
+      onPanResponderTerminationRequest: () => false,
+    });
+  }, []);
+  const formatted = Math.abs(clamped) < 0.025 ? '0.0' : `${clamped > 0 ? '+' : ''}${clamped.toFixed(1)}`;
+  return <View style={styles.quickBar}>
+    <Text style={styles.quickLabel}>{label}</Text>
+    <View ref={trackRef} style={styles.quickTrack} {...responder.panHandlers}>
+      <View pointerEvents="none" style={styles.quickRail} />
+      <View pointerEvents="none" style={[styles.quickFill, { width: `${fraction * 100}%` }]} />
+      <View pointerEvents="none" style={[styles.quickThumb, { left: `${fraction * 100}%` }]} />
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={`重置${label}`} onPress={() => onChange(0)} style={styles.quickValueButton}>
+      <Text style={styles.quickValue}>{formatted}</Text>
+    </Pressable>
+  </View>;
 }
 
 const styles = StyleSheet.create({
@@ -254,11 +267,14 @@ const styles = StyleSheet.create({
   toolSpacer: { width: 34 },
   smallPill: { minHeight: 29, minWidth: 34, paddingHorizontal: 8, borderRadius: 15, backgroundColor: '#111a', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
   pillText: { color: '#fff', fontSize: 10, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  quickBar: { height: 40, marginHorizontal: 22, marginTop: 5, paddingHorizontal: 12, borderRadius: 18, backgroundColor: '#141414', flexDirection: 'row', alignItems: 'center', gap: 10 },
-  quickLabel: { color: '#fff', fontSize: 10, width: 28 },
-  quickTrack: { flex: 1, height: 22, justifyContent: 'center', overflow: 'hidden', borderRadius: 12, backgroundColor: '#303030' },
-  quickFill: { height: 4, backgroundColor: '#d9b66c' },
-  quickValue: { color: '#fff', width: 30, textAlign: 'right', fontSize: 10, fontVariant: ['tabular-nums'] },
+  quickBar: { height: 42, marginHorizontal: 22, marginTop: 6, paddingHorizontal: 14, borderRadius: 20, backgroundColor: '#141414', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  quickLabel: { color: '#fff', fontSize: 11, width: 28 },
+  quickTrack: { flex: 1, height: 28, justifyContent: 'center' },
+  quickRail: { height: 3, borderRadius: 2, backgroundColor: '#333' },
+  quickFill: { position: 'absolute', height: 3, borderRadius: 2, backgroundColor: '#e7bd6d' },
+  quickThumb: { position: 'absolute', width: 14, height: 14, marginLeft: -7, borderRadius: 7, backgroundColor: '#fff' },
+  quickValueButton: { minWidth: 36, height: 28, justifyContent: 'center', alignItems: 'flex-end' },
+  quickValue: { color: '#fff', textAlign: 'right', fontSize: 11, fontVariant: ['tabular-nums'] },
   zoomBadge: { position: 'absolute', left: 10, top: 10, borderRadius: 15, overflow: 'hidden', backgroundColor: '#00000088' },
   zoomPressable: { paddingHorizontal: 11, paddingVertical: 6 },
   zoomText: { color: '#fff', fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
