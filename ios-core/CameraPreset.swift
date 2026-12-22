@@ -48,9 +48,9 @@ struct CameraPreset: Codable, Equatable, Identifiable {
         ),
         CameraPreset(
             id: "fuji-nc", name: "Fuji NC", subtitle: "经典负片胶片",
-            lutFileName: "FujiNC.cube", lutIntensity: 0.92, grainIntensity: 0.045,
-            halationIntensity: 0.22, lightLeakIntensity: 0.02, chromaticAberration: 0.08,
-            vignetteStrength: 0.24, exposureOffset: 0.02,
+            lutFileName: "FujiNC.cube", lutIntensity: 0.96, grainIntensity: 0.068,
+            halationIntensity: 0.30, lightLeakIntensity: 0.02, chromaticAberration: 0.08,
+            vignetteStrength: 0.34, exposureOffset: -0.08,
             aspectRatio: .fourByThree, supportsDateStamp: true
         ),
         CameraPreset(
