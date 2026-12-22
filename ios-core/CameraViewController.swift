@@ -32,6 +32,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     private let dateLabel = UILabel()
     private let reticles = CAShapeLayer()
     private let flashOverlay = UIView()
+    private let transitionVeil = UIView()
     private let toastLabel = UILabel()
     private let zoomBadge = UIButton(type: .system)
     private let brightlineMask = CAShapeLayer()
@@ -525,6 +526,11 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         flashOverlay.alpha = 0
         flashOverlay.isUserInteractionEnabled = false
         mtkView.addSubview(flashOverlay)
+        transitionVeil.translatesAutoresizingMaskIntoConstraints = false
+        transitionVeil.backgroundColor = .black
+        transitionVeil.alpha = 0
+        transitionVeil.isUserInteractionEnabled = false
+        mtkView.addSubview(transitionVeil)
         configureFramingGestures()
         zoomBadge.translatesAutoresizingMaskIntoConstraints = false
         zoomBadge.isHidden = true
@@ -581,6 +587,10 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
             flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
             flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
             flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor),
+            transitionVeil.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor),
+            transitionVeil.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
+            transitionVeil.topAnchor.constraint(equalTo: mtkView.topAnchor),
+            transitionVeil.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor),
             zoomBadge.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor, constant: 10),
             zoomBadge.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 10)
         ])
@@ -977,9 +987,18 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         viewfinderAspectConstraint = constraint
         constraint.isActive = true
         if animated {
-            UIView.animate(withDuration: 0.28, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+            transitionVeil.layer.removeAllAnimations()
+            transitionVeil.alpha = 0.36
+            UIView.animate(
+                withDuration: 0.24,
+                delay: 0,
+                usingSpringWithDamping: 0.92,
+                initialSpringVelocity: 0.2,
+                options: [.beginFromCurrentState, .curveEaseOut]
+            ) {
                 self.view.layoutIfNeeded()
                 self.layoutViewfinderOverlays()
+                self.transitionVeil.alpha = 0
             }
         } else {
             view.layoutIfNeeded()

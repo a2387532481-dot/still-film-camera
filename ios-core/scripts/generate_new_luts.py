@@ -1,12 +1,14 @@
 """Generate 33^3 3D LUTs for GR3 Neg, Lumix L, and Inst P (red changes fastest).
 
-All three looks are original photographic approximations designed to stay
-unmistakably distinct from the existing five looks (CPM35, FujiNC, DClassic,
-CCD-R, 135Half) while remaining natural on real-world scenes.
+v2.3 calibration based on real-device feedback:
+- GR3 Neg: Crisp, airy, transparent Ricoh GR III Negative Film look (cleaner highlights,
+  clear lifted micro-clarity midtones, grounded crisp blacks, cool clean neutral-slate tint).
+- Lumix L: Rich, vibrant, cinema-pleasing Panasonic Lumix color science (flattering warm
+  golden skin & sunlight, rich lush foliage greens, deep cinema cyan-blue skies, smooth rolloff).
+- Inst P: Creamy yellow-green vintage instant film with matte lifted blacks and warm skin.
 """
 
 from pathlib import Path
-import math
 
 
 def clamp(v: float, lo: float = 0.0, hi: float = 1.0) -> float:
@@ -24,86 +26,88 @@ def mix(a: float, b: float, t: float) -> float:
 
 def s_curve(x: float, strength: float, pivot: float = 0.5) -> float:
     x = clamp(x)
-    # Smooth contrast S-curve centered around pivot.
     centered = x - pivot
     envelope = 1.0 - min(1.0, abs(centered) * 2.0)
     return clamp(x + strength * centered * envelope)
 
 
 def grade_gr3_neg(r: float, g: float, b: float):
-    """Ricoh GR III Negative Film inspired street look:
-    grounded deep blacks with cool slate-blue shadows, muted neutral-cool midtones,
-    restrained yellow-olive greens, cyan-shifted blues, crisp medium-high contrast,
-    and cool-white highlights with a hint of cyan.
+    """Ricoh GR III Negative Film inspired street look (v2.3 clearer & more transparent):
+    clean airy midtone transparency, crisp cool-white highlights without murky grey veil,
+    grounded deep blacks with restrained cool slate-blue shadows, restrained street saturation.
     """
     luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
     sat = max(r, g, b) - min(r, g, b)
-    shadows = (1.0 - smoothstep(0.04, 0.42, luma)) * smoothstep(0.0, 0.05, luma)
-    mids = smoothstep(0.15, 0.45, luma) * (1.0 - smoothstep(0.55, 0.88, luma))
-    highs = smoothstep(0.58, 0.94, luma) * (1.0 - smoothstep(0.96, 1.0, luma))
+    shadows = (1.0 - smoothstep(0.03, 0.36, luma)) * smoothstep(0.0, 0.05, luma)
+    mids = smoothstep(0.16, 0.48, luma) * (1.0 - smoothstep(0.58, 0.90, luma))
+    highs = smoothstep(0.55, 0.96, luma)
 
-    # Grounded blacks (slightly pulled down) + crisp street S-curve contrast.
-    nr = s_curve(pow(clamp(r), 1.09), 0.36, 0.48)
-    ng = s_curve(pow(clamp(g), 1.08), 0.34, 0.48)
-    nb = s_curve(pow(clamp(b), 1.05), 0.30, 0.48)
+    # Airy transparent gamma (slightly brighter clean midtones) + crisp street S-curve.
+    def airy_curve(x: float) -> float:
+        x = clamp(x)
+        # Keep true deep blacks grounded while lifting upper-mid transparency cleanly.
+        lifted = pow(x, 0.93)
+        return clamp(s_curve(lifted, 0.28, 0.44))
 
-    # Restrained street desaturation (stronger in midtones).
+    nr = airy_curve(r)
+    ng = airy_curve(g)
+    nb = airy_curve(b)
+
+    # Clean street desaturation without dull muddy look.
     nl = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
-    sat_scale = mix(0.74, 0.66, mids)
+    sat_scale = mix(0.84, 0.78, mids)
     nr = nl + (nr - nl) * sat_scale
     ng = nl + (ng - nl) * sat_scale
     nb = nl + (nb - nl) * sat_scale
 
-    # Selective hue sculpting: olive-yellow muted greens & slate-cyan blues.
+    # Cool clean highlights + crisp slate-blue shadows + clean olive-toned greens.
     green_mask = smoothstep(0.02, 0.28, g - max(r, b)) * smoothstep(0.05, 0.25, sat)
     blue_mask = smoothstep(0.02, 0.28, b - max(r, g)) * smoothstep(0.05, 0.25, sat)
 
-    nr += -0.024 * shadows - 0.010 * highs + 0.036 * green_mask - 0.028 * blue_mask
-    ng += -0.008 * shadows + 0.004 * highs - 0.028 * green_mask + 0.026 * blue_mask
-    nb += 0.036 * shadows + 0.012 * highs - 0.046 * green_mask - 0.018 * blue_mask
+    nr += -0.026 * shadows - 0.012 * highs + 0.022 * green_mask - 0.026 * blue_mask
+    ng += -0.004 * shadows + 0.008 * highs - 0.016 * green_mask + 0.024 * blue_mask
+    nb += 0.034 * shadows + 0.022 * highs - 0.030 * green_mask + 0.008 * blue_mask
 
-    # Crisp clean black floor (no milky lift) and cool highlight rolloff.
-    nr = clamp(nr * 0.985)
-    ng = clamp(ng * 0.992)
-    nb = clamp(nb * 1.005)
-    return (nr, ng, nb)
+    return (clamp(nr), clamp(ng), clamp(nb))
 
 
 def grade_lumix_l(r: float, g: float, b: float):
-    """Panasonic Lumix L.Classic Neo / cinema natural look:
-    crisp clean cinema highlight rolloff, cool neutral-teal shadows without magenta cast,
-    natural warm-orange skin & amber tones, cleaner & cooler than Fuji NC, softer than CCD-R.
+    """Panasonic Lumix cinema color science (v2.3 richer & more pleasing color):
+    vibrant yet natural filmic saturation, flattering warm-golden skin & sunlit highlights,
+    deep rich cinema teal-blue skies, lush emerald-natural foliage, velvety smooth highlight rolloff.
     """
     luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
     sat = max(r, g, b) - min(r, g, b)
-    shadows = (1.0 - smoothstep(0.04, 0.48, luma)) * smoothstep(0.0, 0.06, luma)
-    highs = smoothstep(0.55, 0.96, luma)
+    shadows = (1.0 - smoothstep(0.04, 0.44, luma)) * smoothstep(0.0, 0.07, luma)
+    mids = smoothstep(0.14, 0.46, luma) * (1.0 - smoothstep(0.56, 0.88, luma))
+    highs = smoothstep(0.52, 0.96, luma)
 
-    # Clean modern cinema curve: grounded deep blacks, crisp open midtones, soft shoulder.
-    def cine_curve(x: float) -> float:
+    # Rich cinematic tone curve with deep velvety shadow anchor and gentle warm shoulder.
+    def lumix_curve(x: float) -> float:
         x = clamp(x)
-        base = 0.006 + 0.968 * pow(x, 0.96)
-        shoulder = base - 0.045 * smoothstep(0.72, 1.0, base) * (base - 0.72) * 2.1
-        return clamp(shoulder)
+        rich = s_curve(pow(x, 1.03), 0.24, 0.48)
+        shoulder = rich - 0.038 * smoothstep(0.74, 1.0, rich) * (rich - 0.74) * 2.0
+        return clamp(0.008 + 0.984 * shoulder)
 
-    nr = cine_curve(r)
-    ng = cine_curve(g)
-    nb = cine_curve(b)
+    nr = lumix_curve(r)
+    ng = lumix_curve(g)
+    nb = lumix_curve(b)
 
-    # Restrained modern cinema saturation.
+    # Pleasing rich Lumix saturation boost in clean midtones, protected in extreme highlights.
     nl = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
-    nr = nl + (nr - nl) * 0.84
-    ng = nl + (ng - nl) * 0.88
-    nb = nl + (nb - nl) * 0.90
+    sat_boost = mix(1.14, 1.24, mids) * mix(1.0, 0.88, smoothstep(0.78, 1.0, luma))
+    nr = nl + (nr - nl) * sat_boost
+    ng = nl + (ng - nl) * (sat_boost * 0.97)
+    nb = nl + (nb - nl) * (sat_boost * 1.02)
 
-    # Cool clean teal shadow & neutral balance, warm-orange skin protection, zero magenta.
-    skin_mask = smoothstep(0.04, 0.30, r - b) * smoothstep(-0.04, 0.22, r - g) * smoothstep(0.05, 0.30, sat)
-    magenta_mask = smoothstep(0.04, 0.26, min(r, b) - g)
-    sky_mask = smoothstep(0.03, 0.28, b - r) * smoothstep(0.06, 0.30, sat)
+    # Signature Lumix color richness: warm luminous skin/sunlight, rich deep sky, lush clean greens.
+    skin_mask = smoothstep(0.03, 0.28, r - b) * smoothstep(-0.04, 0.24, r - g) * smoothstep(0.04, 0.28, sat)
+    green_mask = smoothstep(0.03, 0.26, g - max(r, b)) * smoothstep(0.05, 0.28, sat)
+    sky_mask = smoothstep(0.03, 0.28, b - r) * smoothstep(0.06, 0.28, sat)
 
-    nr += -0.036 * shadows + 0.030 * skin_mask - 0.026 * magenta_mask - 0.026 * sky_mask - 0.018 * highs
-    ng += 0.008 * shadows + 0.008 * skin_mask + 0.022 * magenta_mask + 0.018 * sky_mask - 0.002 * highs
-    nb += 0.032 * shadows - 0.024 * skin_mask - 0.018 * magenta_mask + 0.024 * sky_mask + 0.014 * highs
+    nr += -0.012 * shadows + 0.032 * highs + 0.042 * skin_mask - 0.018 * green_mask - 0.022 * sky_mask
+    ng += 0.006 * shadows + 0.018 * highs + 0.014 * skin_mask + 0.026 * green_mask + 0.014 * sky_mask
+    nb += 0.022 * shadows - 0.026 * highs - 0.032 * skin_mask - 0.014 * green_mask + 0.028 * sky_mask
 
     return (clamp(nr), clamp(ng), clamp(nb))
 
@@ -118,7 +122,6 @@ def grade_inst_p(r: float, g: float, b: float):
     shadows = 1.0 - smoothstep(0.02, 0.52, luma)
     highs = smoothstep(0.48, 0.98, luma)
 
-    # Pronounced instant-film matte black lift (~0.095) and creamy paper ceiling (~0.93).
     def instant_curve(x: float) -> float:
         x = clamp(x)
         soft = 0.095 + 0.835 * pow(x, 0.93)
@@ -128,13 +131,11 @@ def grade_inst_p(r: float, g: float, b: float):
     ng = instant_curve(g)
     nb = instant_curve(b)
 
-    # Nostalgic pastel instant film saturation compression.
     nl = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
     nr = nl + (nr - nl) * 0.82
     ng = nl + (ng - nl) * 0.78
     nb = nl + (nb - nl) * 0.68
 
-    # Signature creamy yellow-green overall cast + warm orange-red skin + matte teal-green shadows.
     skin_mask = smoothstep(0.03, 0.28, r - b) * smoothstep(0.04, 0.28, sat)
     nr += 0.012 * shadows + 0.056 * highs + 0.052 * skin_mask
     ng += 0.044 * shadows + 0.044 * highs + 0.008 * skin_mask

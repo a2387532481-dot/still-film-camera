@@ -14,19 +14,29 @@ const grainDots = Array.from({ length: 192 }, (_, index) => <View key={`grain-${
 }} />);
 
 export function sourceLook(preset: FilmPreset, adjustments: FilmAdjustments): ViewStyle {
-  const brightness = 2 ** adjustments.exposureOffset;
+  const baseBrightness = 2 ** adjustments.exposureOffset;
+  const brightness = preset.id === 'gr3-neg'
+    ? baseBrightness * (1 + 0.07 * adjustments.lutIntensity)
+    : preset.id === 'lumix-l'
+    ? baseBrightness * (1 + 0.03 * adjustments.lutIntensity)
+    : baseBrightness;
   const contrast = preset.id === 'fuji-nc' ? 1 + 0.16 * adjustments.lutIntensity
-    : preset.id === 'gr3-neg' ? 1 + 0.18 * adjustments.lutIntensity
+    : preset.id === 'gr3-neg' ? 1 + 0.15 * adjustments.lutIntensity
+    : preset.id === 'lumix-l' ? 1 + 0.12 * adjustments.lutIntensity
     : preset.id === 'd-classic' || preset.id === 'inst-p' ? 1 - 0.10 * adjustments.lutIntensity
     : preset.id === 'ccd-r' ? 1 + 0.08 * adjustments.lutIntensity
-    : preset.id === 'lumix-l' ? 1 - 0.04 * adjustments.lutIntensity
+    : 1;
+  const saturate = preset.id === 'lumix-l' ? 1 + 0.26 * adjustments.lutIntensity
+    : preset.id === 'gr3-neg' ? 1 - 0.14 * adjustments.lutIntensity
     : 1;
   // RN Web 0.21 forwards filter as CSS; native accepts the structured form.
-  if (Platform.OS === 'web') return { filter: `brightness(${brightness}) contrast(${contrast})` };
+  if (Platform.OS === 'web') return { filter: `brightness(${brightness}) contrast(${contrast}) saturate(${saturate})` };
   return { filter: [
     { brightness },
-    // iOS supports brightness; contrast is available on Android and web.
-    ...(Platform.OS !== 'ios' && preset.id === 'fuji-nc' ? [{ contrast: 1 + 0.08 * adjustments.lutIntensity }] : []),
+    // iOS supports brightness; contrast & saturate are available on Android and web.
+    ...(Platform.OS !== 'ios' && (preset.id === 'fuji-nc' || preset.id === 'gr3-neg' || preset.id === 'lumix-l')
+      ? [{ contrast: 1 + 0.08 * adjustments.lutIntensity }] : []),
+    ...(Platform.OS !== 'ios' && preset.id === 'lumix-l' ? [{ saturate }] : []),
   ] };
 }
 

@@ -2,7 +2,11 @@ import UIKit
 
 /// Renders distinct miniature hardware icons for each bundled camera preset.
 enum CameraGlyphRenderer {
-    static func image(for presetId: String, size: CGSize = CGSize(width: 58, height: 40)) -> UIImage {
+    static func image(for presetId: String, size: CGSize = CGSize(width: 62, height: 44)) -> UIImage {
+        let resourceName = "cam_\(presetId.replacingOccurrences(of: "-", with: "_"))"
+        if let bundled = loadBundledIcon(named: resourceName) {
+            return renderAspectFit(bundled, into: size)
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = UIScreen.main.scale
         format.opaque = false
@@ -21,6 +25,27 @@ enum CameraGlyphRenderer {
             case "inst-p": drawInstP()
             default: drawCPM35()
             }
+        }
+    }
+
+    private static func loadBundledIcon(named name: String) -> UIImage? {
+        if let url = Bundle.main.url(forResource: name, withExtension: "png")
+            ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "CameraIcons"),
+           let image = UIImage(contentsOfFile: url.path) {
+            return image
+        }
+        return UIImage(named: name)
+    }
+
+    private static func renderAspectFit(_ source: UIImage, into size: CGSize) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        format.opaque = false
+        let scale = min(size.width / max(1, source.size.width), size.height / max(1, source.size.height))
+        let drawSize = CGSize(width: source.size.width * scale, height: source.size.height * scale)
+        let origin = CGPoint(x: (size.width - drawSize.width) * 0.5, y: (size.height - drawSize.height) * 0.5)
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: origin, size: drawSize))
         }
     }
 

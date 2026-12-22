@@ -122,22 +122,32 @@ export function Viewfinder({
     },
   })).current;
   const isInstant = preset.hasInstantFrame;
+  const stageWidth = Math.max(1, bounds.width - 16);
+  const stageHeight = Math.max(1, bounds.height - (landscape ? 16 : 24));
+  const [transitionVeil] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
     const targetRatio = ratioValue(ratio, frameOrientation);
-    const maxWidth = Math.max(1, (bounds.width - 16) * (isInstant ? 0.84 : 1));
-    const maxHeight = Math.max(1, (bounds.height - (landscape ? 16 : 24)) * (isInstant ? 0.76 : 1));
+    const maxWidth = Math.max(1, stageWidth * (isInstant ? 0.84 : 1));
+    const maxHeight = Math.max(1, stageHeight * (isInstant ? 0.76 : 1));
     const targetWidth = Math.min(maxWidth, maxHeight * targetRatio);
     const targetHeight = targetWidth / targetRatio;
-    const duration = measured.current ? 280 : 0;
+    const shouldAnimate = measured.current;
     measured.current = true;
+    if (!shouldAnimate) {
+      frameWidth.setValue(targetWidth);
+      frameHeight.setValue(targetHeight);
+      return;
+    }
+    transitionVeil.setValue(0.28);
     const animation = Animated.parallel([
-      Animated.timing(frameWidth, { toValue: targetWidth, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
-      Animated.timing(frameHeight, { toValue: targetHeight, duration, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
+      Animated.timing(frameWidth, { toValue: targetWidth, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
+      Animated.timing(frameHeight, { toValue: targetHeight, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
+      Animated.timing(transitionVeil, { toValue: 0, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [ratio, frameOrientation, bounds, frameWidth, frameHeight, landscape, isInstant]);
+  }, [ratio, frameOrientation, bounds, stageWidth, stageHeight, frameWidth, frameHeight, transitionVeil, landscape, isInstant]);
 
   const instantSide = Math.round(Math.max(10, Math.min(26, (bounds.width || 300) * 0.064)));
   const instantBottom = Math.round(Math.max(36, Math.min(72, (bounds.height || 400) * 0.145)));
@@ -151,14 +161,12 @@ export function Viewfinder({
         if (now - lastSurfaceTap.current < 320) resetFraming();
         lastSurfaceTap.current = now;
       }} onLayout={({ nativeEvent: { layout } }) => { frameSize.current = { width: layout.width, height: layout.height }; }} {...panResponder.panHandlers}>
-        <Animated.View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments), { transform: [
-          { translateX: 0 },
-          { translateY: 0 },
-          { scale: 1 },
-        ] }]}>
+        {/* Keep the underlying camera surface pinned to full stage size and centered so aspect/rotation changes crop like a mechanical curtain with zero blank flashes. */}
+        <Animated.View testID="source-look" style={[styles.cameraStageSurface, { width: stageWidth, height: stageHeight }, sourceLook(preset, adjustments)]}>
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front' && frontMirror} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </Animated.View>
         {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={isInstant ? undefined : dateStamp} framing />}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: transitionVeil }]} />
         {levelEnabled && live && !paused && <LevelIndicator />}
         {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} grid={gridVisible} size={frameSize.current} />}
         <Pressable accessibilityRole="button" accessibilityLabel="更多设置" onPress={() => { onAdvancedToggle?.(); }} style={styles.moreButton}>
@@ -264,7 +272,8 @@ const styles = StyleSheet.create({
   container: { flex: 1, minHeight: 0 },
   frameStage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
   landscapeFrameStage: { paddingVertical: 0 },
-  frame: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', borderWidth: 1, borderColor: '#ffffff47' },
+  frame: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', borderWidth: 1, borderColor: '#ffffff47', alignItems: 'center', justifyContent: 'center' },
+  cameraStageSurface: { position: 'absolute' },
   instantPaper: { backgroundColor: '#f5f4ef', borderRadius: 6, position: 'relative' },
   instantInnerFrame: { borderRadius: 2, borderColor: 'rgba(0,0,0,0.12)' },
   instantDate: { position: 'absolute', fontFamily: mono, fontSize: 11, color: '#8a877e', letterSpacing: 1 },
