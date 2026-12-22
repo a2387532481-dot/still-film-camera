@@ -20,7 +20,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     private let flashButton = UIButton(type: .system)
     private let dateButton = UIButton(type: .system)
     private let flipButton = UIButton(type: .system)
-    private let adjustButton = UIButton(type: .system)
+    private let adjustButton = UIButton(type: .custom)
     private let cameraButton = UIButton(type: .system)
     private let thumbnailButton = UIButton(type: .custom)
     private let shutterButton = UIButton(type: .system)
@@ -34,9 +34,10 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     private let brightlineFrame = CAShapeLayer()
     private let brightlineGrid = CAShapeLayer()
     private let levelOverlay = UIView()
-    private let levelLeftTick = CAShapeLayer()
-    private let levelRightTick = CAShapeLayer()
-    private let levelBar = CAShapeLayer()
+    private let levelLeftTickView = UIView()
+    private let levelRightTickView = UIView()
+    private let levelBarView = UIView()
+    private var mtkBoundsObservation: NSKeyValueObservation?
     private let gridButton = UIButton(type: .system)
     private let temperaturePill = UIButton(type: .system)
     private let focalPill = UIButton(type: .system)
@@ -173,6 +174,13 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        layoutViewfinderOverlays()
+    }
+
+    private func layoutViewfinderOverlays() {
+        guard mtkView.bounds.width > 0, mtkView.bounds.height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         let rect = mtkView.bounds.insetBy(dx: 10, dy: 10)
         let path = UIBezierPath()
         for (x, y, dx, dy) in [(rect.minX, rect.minY, CGFloat(1), CGFloat(1)),
@@ -185,19 +193,8 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         }
         reticles.frame = mtkView.bounds
         reticles.path = path.cgPath
-        levelOverlay.frame = mtkView.bounds
-        let center = CGPoint(x: levelOverlay.bounds.midX, y: levelOverlay.bounds.midY)
-        levelLeftTick.frame = levelOverlay.bounds
-        levelRightTick.frame = levelOverlay.bounds
-        levelBar.frame = levelOverlay.bounds
-        levelLeftTick.path = linePath(from: CGPoint(x: center.x - 40, y: center.y), to: CGPoint(x: center.x - 24, y: center.y))
-        levelRightTick.path = linePath(from: CGPoint(x: center.x + 24, y: center.y), to: CGPoint(x: center.x + 40, y: center.y))
-        levelBar.path = linePath(from: CGPoint(x: center.x - 24, y: center.y), to: CGPoint(x: center.x + 24, y: center.y))
         updateBrightlineOverlay()
-    }
-
-    private func linePath(from start: CGPoint, to end: CGPoint) -> CGPath {
-        let path = UIBezierPath(); path.move(to: start); path.addLine(to: end); return path.cgPath
+        CATransaction.commit()
     }
 
     private func updateBrightlineOverlay() {
@@ -540,6 +537,9 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         focalTopConstraint = focalLabel.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 10)
         focalCenterConstraint?.isActive = true
         focalTopConstraint?.isActive = true
+        mtkBoundsObservation = mtkView.layer.observe(\.bounds, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.layoutViewfinderOverlays() }
+        }
     }
 
     private func configureFramingGestures() {
@@ -644,39 +644,59 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     private func configureLevelOverlay() {
+        levelOverlay.translatesAutoresizingMaskIntoConstraints = false
         levelOverlay.isUserInteractionEnabled = false
         levelOverlay.isHidden = !levelEnabled
         levelOverlay.backgroundColor = .clear
         mtkView.addSubview(levelOverlay)
-        for layer in [levelLeftTick, levelRightTick, levelBar] {
-            layer.fillColor = UIColor.clear.cgColor
-            layer.strokeColor = UIColor.white.withAlphaComponent(0.45).cgColor
-            layer.lineWidth = layer === levelBar ? 1.2 : 1.0
-            layer.lineCap = .round
-            levelOverlay.layer.addSublayer(layer)
+        for lineView in [levelLeftTickView, levelRightTickView, levelBarView] {
+            lineView.translatesAutoresizingMaskIntoConstraints = false
+            lineView.isUserInteractionEnabled = false
+            lineView.layer.cornerRadius = 0.75
+            lineView.backgroundColor = lineView === levelBarView
+                ? UIColor.white.withAlphaComponent(0.78)
+                : UIColor.white.withAlphaComponent(0.45)
+            levelOverlay.addSubview(lineView)
         }
-        levelOverlay.isUserInteractionEnabled = false
-        levelBar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        NSLayoutConstraint.activate([
+            levelOverlay.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor),
+            levelOverlay.centerYAnchor.constraint(equalTo: mtkView.centerYAnchor),
+            levelOverlay.widthAnchor.constraint(equalToConstant: 104),
+            levelOverlay.heightAnchor.constraint(equalToConstant: 56),
+            levelBarView.centerXAnchor.constraint(equalTo: levelOverlay.centerXAnchor),
+            levelBarView.centerYAnchor.constraint(equalTo: levelOverlay.centerYAnchor),
+            levelBarView.widthAnchor.constraint(equalToConstant: 48),
+            levelBarView.heightAnchor.constraint(equalToConstant: 1.5),
+            levelLeftTickView.centerYAnchor.constraint(equalTo: levelOverlay.centerYAnchor),
+            levelLeftTickView.trailingAnchor.constraint(equalTo: levelOverlay.centerXAnchor, constant: -28),
+            levelLeftTickView.widthAnchor.constraint(equalToConstant: 16),
+            levelLeftTickView.heightAnchor.constraint(equalToConstant: 1.5),
+            levelRightTickView.centerYAnchor.constraint(equalTo: levelOverlay.centerYAnchor),
+            levelRightTickView.leadingAnchor.constraint(equalTo: levelOverlay.centerXAnchor, constant: 28),
+            levelRightTickView.widthAnchor.constraint(equalToConstant: 16),
+            levelRightTickView.heightAnchor.constraint(equalToConstant: 1.5)
+        ])
     }
 
     private func startLevelUpdates() {
         guard levelEnabled, viewIfLoaded?.window != nil, motionManager.isDeviceMotionAvailable else { return }
-        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+        motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
         motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] motion, _ in
             guard let self, let motion else { return }
             let gravity = motion.gravity
+            guard hypot(gravity.x, gravity.y) > 0.12 else { return }
             let raw = atan2(gravity.x, -gravity.y)
             let nearest = (raw / (.pi / 2)).rounded() * (.pi / 2)
             let angle = raw - nearest
-            self.smoothedRoll = self.smoothedRoll * 0.8 + angle * 0.2
+            self.smoothedRoll = self.smoothedRoll * 0.55 + angle * 0.45
             let degrees = self.smoothedRoll * 180 / .pi
             let level = abs(degrees) <= 1.5
-            let displayAngle = level ? 0 : self.smoothedRoll
-            self.levelBar.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(displayAngle)))
-            let color = level ? UIColor(red: 0.91, green: 0.73, blue: 0.39, alpha: 1) : UIColor.white.withAlphaComponent(0.72)
-            self.levelBar.strokeColor = color.cgColor
-            self.levelLeftTick.strokeColor = color.withAlphaComponent(level ? 1 : 0.45).cgColor
-            self.levelRightTick.strokeColor = color.withAlphaComponent(level ? 1 : 0.45).cgColor
+            let displayAngle = level ? 0 : -self.smoothedRoll
+            self.levelBarView.transform = CGAffineTransform(rotationAngle: CGFloat(displayAngle))
+            let gold = UIColor(red: 0.91, green: 0.73, blue: 0.39, alpha: 1)
+            self.levelBarView.backgroundColor = level ? gold : UIColor.white.withAlphaComponent(0.78)
+            self.levelLeftTickView.backgroundColor = level ? gold : UIColor.white.withAlphaComponent(0.45)
+            self.levelRightTickView.backgroundColor = level ? gold : UIColor.white.withAlphaComponent(0.45)
             if level && !self.levelIsActive { self.selectionFeedback.selectionChanged() }
             self.levelIsActive = level
         }
@@ -831,7 +851,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
 
     private func refreshFlash() {
         let label = flashMode == .auto ? "自动" : flashMode == .on ? "开启" : "关闭"
-        flashButton.setTitle("ϟ \(label)", for: .normal)
+        flashButton.setTitle(" \(label)", for: .normal)
         flashButton.accessibilityLabel = "闪光灯\(label)，切换闪光灯模式"
     }
 
@@ -899,11 +919,11 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         if animated {
             UIView.animate(withDuration: 0.28, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
                 self.view.layoutIfNeeded()
-                self.updateBrightlineOverlay()
+                self.layoutViewfinderOverlays()
             }
         } else {
             view.layoutIfNeeded()
-            updateBrightlineOverlay()
+            layoutViewfinderOverlays()
         }
     }
 
@@ -1007,6 +1027,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         adjustmentPanelHeightConstraint?.constant = panelHeight
         if adjustButton.isSelected { dockHeightConstraint?.constant = panelHeight }
         view.layoutIfNeeded()
+        layoutViewfinderOverlays()
     }
 
     @objc private func didToggleCameraSetting(_ sender: UISwitch) {
@@ -1031,7 +1052,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         view.layoutIfNeeded()
         selectionFeedback.selectionChanged()
         adjustButton.isSelected.toggle()
-        adjustButton.tintColor = adjustButton.isSelected ? .systemYellow : .lightGray
+        adjustButton.tintColor = adjustButton.isSelected ? UIColor(red: 0.91, green: 0.73, blue: 0.39, alpha: 1) : UIColor.white.withAlphaComponent(0.75)
         adjustButton.accessibilityValue = adjustButton.isSelected ? "已展开" : "已收起"
         refreshAdjustmentPanel()
         applyOrientationLayout(animated: false)
@@ -1039,6 +1060,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         UIView.animate(withDuration: 0.22) {
             self.adjustmentPanel.alpha = 1
             self.view.layoutIfNeeded()
+            self.layoutViewfinderOverlays()
         }
     }
 

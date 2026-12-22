@@ -13,26 +13,26 @@ export function LevelIndicator({ enabled = true }: { enabled?: boolean }) {
     let subscription: { remove: () => void } | undefined;
     let fallback: { remove: () => void } | undefined;
     const updateFromGravity = (gx: number, gy: number) => {
-      if (!Number.isFinite(gx) || !Number.isFinite(gy) || (Math.abs(gx) < 0.05 && Math.abs(gy) < 0.05)) return;
+      if (!Number.isFinite(gx) || !Number.isFinite(gy) || Math.hypot(gx, gy) < 0.12) return;
       const raw = Math.atan2(gx, -gy);
       const nearest = Math.round(raw / (Math.PI / 2)) * (Math.PI / 2);
       const deviation = raw - nearest;
-      smooth.current = smooth.current * 0.8 + deviation * 0.2;
+      smooth.current = smooth.current * 0.55 + deviation * 0.45;
       const degrees = smooth.current * 180 / Math.PI;
       const isLevel = Math.abs(degrees) <= 1.5;
-      setAngle(isLevel ? 0 : smooth.current);
+      setAngle(isLevel ? 0 : -smooth.current);
       if (isLevel && !levelRef.current) void Haptics.selectionAsync().catch(() => {});
       levelRef.current = isLevel;
     };
     try {
-      DeviceMotion.setUpdateInterval(1000 / 30);
+      DeviceMotion.setUpdateInterval(1000 / 60);
       subscription = DeviceMotion.addListener((event) => {
         const gravity = event.accelerationIncludingGravity;
         if (gravity) updateFromGravity(gravity.x ?? 0, gravity.y ?? -1);
       });
     } catch {
       try {
-        Accelerometer.setUpdateInterval(1000 / 30);
+        Accelerometer.setUpdateInterval(1000 / 60);
         fallback = Accelerometer.addListener((value) => updateFromGravity(value.x, value.y));
       } catch {
         // Sensor APIs may be unavailable in Expo web previews.
