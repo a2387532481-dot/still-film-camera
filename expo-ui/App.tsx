@@ -7,6 +7,7 @@ import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as MediaLibrary from 'expo-media-library/legacy';
+import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -42,6 +43,8 @@ function FilmCamera() {
   const [flash, setFlash] = useState<FlashMode>('auto');
   const [wantsDate, setWantsDate] = useState(true);
   const [facing, setFacing] = useState<CameraType>('back');
+  const [settings, setSettings] = useState({ frontMirror: true, levelEnabled: false, locationEnabled: false });
+  const [latestLocation, setLatestLocation] = useState<Location.LocationObject | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,6 +128,28 @@ function FilmCamera() {
     }
   };
 
+  const toggleSetting = async (key: 'frontMirror' | 'levelEnabled' | 'locationEnabled', value: boolean) => {
+    if (key !== 'locationEnabled' || !value) {
+      setSettings((current) => ({ ...current, [key]: value }));
+      return;
+    }
+    try {
+      const permissionResult = await Location.requestForegroundPermissionsAsync();
+      if (!permissionResult.granted) {
+        showToast('请在系统设置中允许定位权限');
+        setSettings((current) => ({ ...current, locationEnabled: false }));
+        return;
+      }
+      const last = await Location.getLastKnownPositionAsync();
+      const current = last ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setLatestLocation(current);
+      setSettings((state) => ({ ...state, locationEnabled: true }));
+    } catch {
+      setSettings((current) => ({ ...current, locationEnabled: false }));
+      showToast('请在系统设置中允许定位权限');
+    }
+  };
+
   const savePhoto = async (captured: CapturedFrame) => {
     const { uri, photoSize } = captured;
     if (!uri) return;
@@ -152,6 +177,10 @@ function FilmCamera() {
       }
       await MediaLibrary.saveToLibraryAsync(saveUri);
       setSaveStatus('saved');
+      if (settings.locationEnabled && latestLocation) {
+        showToast('已保存到相册（含位置）');
+        return;
+      }
       showToast('已保存到相册');
     } catch {
       setSaveStatus('failed');
@@ -212,9 +241,10 @@ function FilmCamera() {
     setPreviewVisible(true);
   };
   const adjustmentPanel = <AdjustmentPanel landscape={landscape} cameraName={preset.name} values={adjustments} disabled={busy}
+    settings={settings} onToggleSetting={(key, value) => { void toggleSetting(key, value); }}
     onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
     onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />;
-  const lowerControls = <Animated.View testID="lower-controls" style={[styles.lowerControls, { height: adjustmentProgress.interpolate({ inputRange: [0, 1], outputRange: [50, landscape ? 172 : 178] }) }]}>
+  const lowerControls = <Animated.View testID="lower-controls" style={[styles.lowerControls, { height: adjustmentProgress.interpolate({ inputRange: [0, 1], outputRange: [50, landscape ? 202 : 232] }) }]}> 
     <Animated.View pointerEvents={adjustmentsVisible ? 'none' : 'auto'} accessibilityElementsHidden={adjustmentsVisible} importantForAccessibility={adjustmentsVisible ? 'no-hide-descendants' : 'auto'}
       style={[StyleSheet.absoluteFill, { opacity: adjustmentProgress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 0, 0] }) }]}>
       <LowerToolStrip ratio={ratio} frameOrientation={frameOrientation} flash={flash} dateEnabled={dateEnabled} disabled={busy || adjustmentsVisible}
@@ -255,6 +285,7 @@ function FilmCamera() {
       <View style={styles.viewfinderColumn}>
         <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
           facing={facing} flash={flash} live={live} checkingPermission={checkingPermission} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
+          frontMirror={settings.frontMirror} levelEnabled={settings.levelEnabled}
           framing={framing} onFramingChange={setFraming} onResetFraming={() => setFraming({ zoom: 1, panX: 0, panY: 0 })}
           onAdjustment={(key, value) => {
             const clamped = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;

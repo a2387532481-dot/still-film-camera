@@ -1,10 +1,12 @@
 import AVFoundation
+import CoreLocation
+import CoreMotion
 import MetalKit
 import Photos
 import UIKit
 
 /// Minimal camera: three top actions, framing tools, and a three-slot shutter row.
-final class CameraViewController: UIViewController, UIGestureRecognizerDelegate {
+final class CameraViewController: UIViewController, UIGestureRecognizerDelegate, CLLocationManagerDelegate {
     private let mtkView = MTKView()
     private var engine: FilmCameraEngine?
     private let presets = CameraPreset.load()
@@ -31,6 +33,10 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private let brightlineMask = CAShapeLayer()
     private let brightlineFrame = CAShapeLayer()
     private let brightlineGrid = CAShapeLayer()
+    private let levelOverlay = UIView()
+    private let levelLeftTick = CAShapeLayer()
+    private let levelRightTick = CAShapeLayer()
+    private let levelBar = CAShapeLayer()
     private let gridButton = UIButton(type: .system)
     private let temperaturePill = UIButton(type: .system)
     private let focalPill = UIButton(type: .system)
@@ -69,6 +75,10 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private var adjustmentPanelTrailingConstraint: NSLayoutConstraint?
     private var adjustmentSliders: [UISlider] = []
     private var adjustmentValues: [UILabel] = []
+    private let panelSegment = UISegmentedControl(items: ["画面调节", "相机设置"])
+    private let cameraSettingsStack = UIStackView()
+    private var cameraSettingSwitches: [UISwitch] = []
+    private var cameraSettingsVisible = false
     private let adjustmentNames = ["曝光", "强度", "颗粒", "暗角", "色温"]
     private let adjustmentKeys: [WritableKeyPath<FilmAdjustments, Float>] = [
         \.exposureOffset, \.lutIntensity, \.grainIntensity, \.vignetteStrength, \.temperature
@@ -78,6 +88,14 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private let captureRatios: [CameraPreset.AspectRatio] = [.fourByThree, .sixteenByNine, .oneByOne]
     private var selectedAspectRatio: CameraPreset.AspectRatio = .fourByThree
     private var frameOrientation: FrameOrientation = .portrait
+    private var frontMirrorEnabled = UserDefaults.standard.object(forKey: "frontMirrorEnabled") as? Bool ?? true
+    private var levelEnabled = UserDefaults.standard.object(forKey: "levelEnabled") as? Bool ?? false
+    private var locationEnabled = UserDefaults.standard.object(forKey: "locationEnabled") as? Bool ?? false
+    private let motionManager = CMMotionManager()
+    private let locationManager = CLLocationManager()
+    private var latestLocation: CLLocation?
+    private var smoothedRoll: Double = 0
+    private var levelIsActive = false
     private var dateEnabled: Bool { wantsDate && presets[selectedPresetIndex].supportsDateStamp }
 
     override func viewDidLoad() {
@@ -92,10 +110,14 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         configureAdjustmentPanel()
         configureShutterRow()
         configureViewfinder()
+        configureLevelOverlay()
         configureToast()
         configureLayout()
         topBar.isHidden = true
         engine = FilmCameraEngine(mtkView: mtkView)
+        engine?.setFrontMirrorEnabled(frontMirrorEnabled)
+        locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         engine?.onAspectRatioChange = { [weak self] ratio in
             guard let self else { return }
             self.updateViewfinderRatio(ratio, animated: self.view.window != nil)
@@ -114,6 +136,8 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         refreshDate()
+        if levelEnabled { startLevelUpdates() }
+        if locationEnabled { updateLocationAuthorization() }
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             guard granted else { return }
             DispatchQueue.main.async {
@@ -126,6 +150,8 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         engine?.stopSession()
+        stopLevelUpdates()
+        locationManager.stopUpdatingLocation()
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -159,7 +185,19 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         reticles.frame = mtkView.bounds
         reticles.path = path.cgPath
+        levelOverlay.frame = mtkView.bounds
+        let center = CGPoint(x: levelOverlay.bounds.midX, y: levelOverlay.bounds.midY)
+        levelLeftTick.frame = levelOverlay.bounds
+        levelRightTick.frame = levelOverlay.bounds
+        levelBar.frame = levelOverlay.bounds
+        levelLeftTick.path = linePath(from: CGPoint(x: center.x - 40, y: center.y), to: CGPoint(x: center.x - 24, y: center.y))
+        levelRightTick.path = linePath(from: CGPoint(x: center.x + 24, y: center.y), to: CGPoint(x: center.x + 40, y: center.y))
+        levelBar.path = linePath(from: CGPoint(x: center.x - 24, y: center.y), to: CGPoint(x: center.x + 24, y: center.y))
         updateBrightlineOverlay()
+    }
+
+    private func linePath(from start: CGPoint, to end: CGPoint) -> CGPath {
+        let path = UIBezierPath(); path.move(to: start); path.addLine(to: end); return path.cgPath
     }
 
     private func updateBrightlineOverlay() {
@@ -248,7 +286,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         NSLayoutConstraint.activate(isLandscapeLayout ? landscapeLayoutConstraints : portraitLayoutConstraints)
         shutterSizeConstraint?.constant = isLandscapeLayout ? 58 : 76
         shutterButton.layer.cornerRadius = isLandscapeLayout ? 29 : 38
-        let panelHeight: CGFloat = isLandscapeLayout ? 172 : 178
+        let panelHeight: CGFloat = cameraSettingsVisible ? (isLandscapeLayout ? 194 : 194) : (isLandscapeLayout ? 194 : 222)
         adjustmentPanelHeightConstraint?.constant = panelHeight
         adjustmentRowHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 27 : 30 }
         dockHeightConstraint?.constant = adjustButton.isSelected ? panelHeight : 48
@@ -605,6 +643,50 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
+    private func configureLevelOverlay() {
+        levelOverlay.isUserInteractionEnabled = false
+        levelOverlay.isHidden = !levelEnabled
+        levelOverlay.backgroundColor = .clear
+        mtkView.addSubview(levelOverlay)
+        for layer in [levelLeftTick, levelRightTick, levelBar] {
+            layer.fillColor = UIColor.clear.cgColor
+            layer.strokeColor = UIColor.white.withAlphaComponent(0.45).cgColor
+            layer.lineWidth = layer === levelBar ? 1.2 : 1.0
+            layer.lineCap = .round
+            levelOverlay.layer.addSublayer(layer)
+        }
+        levelOverlay.isUserInteractionEnabled = false
+        levelBar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+    }
+
+    private func startLevelUpdates() {
+        guard levelEnabled, viewIfLoaded?.window != nil, motionManager.isDeviceMotionAvailable else { return }
+        motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+        motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: .main) { [weak self] motion, _ in
+            guard let self, let motion else { return }
+            let gravity = motion.gravity
+            let raw = atan2(gravity.x, -gravity.y)
+            let nearest = (raw / (.pi / 2)).rounded() * (.pi / 2)
+            let angle = raw - nearest
+            self.smoothedRoll = self.smoothedRoll * 0.8 + angle * 0.2
+            let degrees = self.smoothedRoll * 180 / .pi
+            let level = abs(degrees) <= 1.5
+            let displayAngle = level ? 0 : self.smoothedRoll
+            self.levelBar.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(displayAngle)))
+            let color = level ? UIColor(red: 0.91, green: 0.73, blue: 0.39, alpha: 1) : UIColor.white.withAlphaComponent(0.72)
+            self.levelBar.strokeColor = color.cgColor
+            self.levelLeftTick.strokeColor = color.withAlphaComponent(level ? 1 : 0.45).cgColor
+            self.levelRightTick.strokeColor = color.withAlphaComponent(level ? 1 : 0.45).cgColor
+            if level && !self.levelIsActive { self.selectionFeedback.selectionChanged() }
+            self.levelIsActive = level
+        }
+    }
+
+    private func stopLevelUpdates() {
+        motionManager.stopDeviceMotionUpdates()
+        levelIsActive = false
+    }
+
     private func configureToast() {
         toastLabel.translatesAutoresizingMaskIntoConstraints = false
         toastLabel.alpha = 0
@@ -832,13 +914,21 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         dockContent.addSubview(adjustmentPanel)
         adjustmentPanelLeadingConstraint = adjustmentPanel.leadingAnchor.constraint(equalTo: dockContent.leadingAnchor, constant: 12)
         adjustmentPanelTrailingConstraint = adjustmentPanel.trailingAnchor.constraint(equalTo: dockContent.trailingAnchor, constant: -12)
-        adjustmentPanelHeightConstraint = adjustmentPanel.heightAnchor.constraint(equalToConstant: 148)
+        adjustmentPanelHeightConstraint = adjustmentPanel.heightAnchor.constraint(equalToConstant: 222)
         NSLayoutConstraint.activate([
             adjustmentPanelLeadingConstraint!,
             adjustmentPanelTrailingConstraint!,
             adjustmentPanel.topAnchor.constraint(equalTo: dockContent.topAnchor),
             adjustmentPanelHeightConstraint!
         ])
+        panelSegment.selectedSegmentIndex = 0
+        panelSegment.selectedSegmentTintColor = UIColor(white: 0.22, alpha: 1)
+        panelSegment.setTitleTextAttributes([.foregroundColor: UIColor.lightGray, .font: UIFont.systemFont(ofSize: 10)], for: .normal)
+        panelSegment.setTitleTextAttributes([.foregroundColor: UIColor.systemYellow, .font: UIFont.systemFont(ofSize: 10, weight: .semibold)], for: .selected)
+        panelSegment.addTarget(self, action: #selector(didChangePanelTab(_:)), for: .valueChanged)
+        panelSegment.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        adjustmentPanel.addArrangedSubview(panelSegment)
+
         let header = UIStackView(arrangedSubviews: [adjustmentHeading, resetButton])
         header.axis = .horizontal
         header.alignment = .center
@@ -883,6 +973,57 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
             adjustmentPanel.addArrangedSubview(row)
             adjustmentSliders.append(slider)
             adjustmentValues.append(value)
+        }
+
+        cameraSettingsStack.axis = .vertical
+        cameraSettingsStack.spacing = 2
+        cameraSettingsStack.isHidden = true
+        adjustmentPanel.addArrangedSubview(cameraSettingsStack)
+        addCameraSettingRow(title: "前置镜像", hint: "自拍画面与成片保持镜像", key: "frontMirrorEnabled", initial: frontMirrorEnabled)
+        addCameraSettingRow(title: "水平仪", hint: "取景器中央显示水平参考线", key: "levelEnabled", initial: levelEnabled)
+        addCameraSettingRow(title: "位置信息", hint: "拍照保存时记录拍摄地点", key: "locationEnabled", initial: locationEnabled)
+    }
+
+    private func addCameraSettingRow(title: String, hint: String, key: String, initial: Bool) {
+        let label = UILabel(); label.text = "\(title)\n\(hint)"; label.numberOfLines = 2
+        label.font = .systemFont(ofSize: 11); label.textColor = .white
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let toggle = UISwitch(); toggle.isOn = initial; toggle.onTintColor = UIColor(red: 0.91, green: 0.73, blue: 0.39, alpha: 1)
+        toggle.tag = cameraSettingSwitches.count; toggle.addTarget(self, action: #selector(didToggleCameraSetting(_:)), for: .valueChanged)
+        cameraSettingSwitches.append(toggle)
+        let row = UIStackView(arrangedSubviews: [label, toggle]); row.axis = .horizontal; row.alignment = .center; row.spacing = 10
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        cameraSettingsStack.addArrangedSubview(row)
+    }
+
+    @objc private func didChangePanelTab(_ sender: UISegmentedControl) {
+        cameraSettingsVisible = sender.selectedSegmentIndex == 1
+        resetButton.isHidden = cameraSettingsVisible
+        adjustmentHeading.isHidden = cameraSettingsVisible
+        adjustmentSliders.forEach { $0.superview?.isHidden = cameraSettingsVisible }
+        adjustmentValues.forEach { $0.isHidden = cameraSettingsVisible }
+        cameraSettingsStack.isHidden = !cameraSettingsVisible
+        let panelHeight: CGFloat = cameraSettingsVisible ? 194 : (isLandscapeLayout ? 194 : 222)
+        adjustmentPanelHeightConstraint?.constant = panelHeight
+        if adjustButton.isSelected { dockHeightConstraint?.constant = panelHeight }
+        view.layoutIfNeeded()
+    }
+
+    @objc private func didToggleCameraSetting(_ sender: UISwitch) {
+        switch sender.tag {
+        case 0:
+            frontMirrorEnabled = sender.isOn
+            UserDefaults.standard.set(frontMirrorEnabled, forKey: "frontMirrorEnabled")
+            engine?.setFrontMirrorEnabled(frontMirrorEnabled)
+        case 1:
+            levelEnabled = sender.isOn
+            UserDefaults.standard.set(levelEnabled, forKey: "levelEnabled")
+            levelOverlay.isHidden = !levelEnabled
+            if levelEnabled && viewIfLoaded?.window != nil { startLevelUpdates() } else { stopLevelUpdates() }
+        default:
+            locationEnabled = sender.isOn
+            UserDefaults.standard.set(locationEnabled, forKey: "locationEnabled")
+            if locationEnabled { updateLocationAuthorization() } else { locationManager.stopUpdatingLocation() }
         }
     }
 
@@ -934,6 +1075,31 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         refreshAdjustmentPanel()
     }
 
+    private func updateLocationAuthorization() {
+        guard locationEnabled else { locationManager.stopUpdatingLocation(); return }
+        switch locationManager.authorizationStatus {
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse, .authorizedAlways:
+            locationManager.startUpdatingLocation()
+        case .denied, .restricted:
+            locationEnabled = false
+            UserDefaults.standard.set(false, forKey: "locationEnabled")
+            cameraSettingSwitches.last?.setOn(false, animated: true)
+            showToast("请在系统设置中允许定位权限")
+        @unknown default:
+            break
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        if locationEnabled { updateLocationAuthorization() }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        latestLocation = locations.last
+    }
+
     @objc private func didTapShutter() {
         guard let engine, !isCapturing else { return }
         isCapturing = true
@@ -980,10 +1146,18 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
                 DispatchQueue.main.async { self?.showToast("保存失败，请检查相册权限") }
                 return
             }
-            PHPhotoLibrary.shared().performChanges({
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            PHPhotoLibrary.shared().performChanges({ [weak self] in
+                let request = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                if self?.locationEnabled == true, let location = self?.latestLocation {
+                    request.location = location
+                }
             }, completionHandler: { [weak self] success, _ in
                 DispatchQueue.main.async {
+                    if success {
+                        let withLocation = self?.locationEnabled == true && self?.latestLocation != nil
+                        self?.showToast(withLocation ? "已保存到相册（含位置）" : "已保存到相册")
+                        return
+                    }
                     self?.showToast(success ? "已保存到相册" : "保存失败，请检查相册权限")
                 }
             })

@@ -24,6 +24,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>允许 取景 使用相机拍摄胶片照片。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>开启位置信息后，允许 取景 将拍摄地点写入照片位置记录。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>允许 取景 将拍摄的胶片照片保存到相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>

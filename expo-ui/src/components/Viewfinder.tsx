@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { AspectRatio, FilmPreset, FrameOrientation, FramingState, clampFraming, effectiveRatioLabel, ratioValue } from '../presets';
 import { colors } from '../theme';
 import { FilmLook, sourceLook } from './FilmLook';
+import { LevelIndicator } from './LevelIndicator';
 import { FilmAdjustments } from '../adjustments';
 import { FlashMode } from './LowerToolStrip';
 
@@ -35,13 +36,15 @@ type Props = {
   onResetFraming: () => void;
   onAdjustment?: (key: 'temperature' | 'exposureOffset', value: number) => void;
   onAdvancedToggle?: () => void;
+  frontMirror: boolean;
+  levelEnabled: boolean;
 };
 
 export function Viewfinder({
   preset, adjustments, ratio, frameOrientation, dateStamp, facing, flash,
   live, checkingPermission, paused, cameraRef, shutterOpacity,
   onReady, onError, onPermission, permissionMessage, permissionLabel, busy, landscape = false,
-  framing, onFramingChange, onResetFraming, onAdjustment, onAdvancedToggle,
+  framing, onFramingChange, onResetFraming, onAdjustment, onAdvancedToggle, frontMirror, levelEnabled,
 }: Props) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const [frameWidth] = useState(() => new Animated.Value(0));
@@ -148,9 +151,10 @@ export function Viewfinder({
           { translateY: 0 },
           { scale: 1 },
         ] }]}>
-          {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front'} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
+          {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front' && frontMirror} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </Animated.View>
         {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} framing />}
+        {levelEnabled && live && !paused && <LevelIndicator />}
         {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} grid={gridVisible} size={frameSize.current} />}
         <Pressable accessibilityRole="button" accessibilityLabel="更多设置" onPress={() => { onAdvancedToggle?.(); }} style={styles.moreButton}>
           <Ionicons name="ellipsis-horizontal" size={20} color="#ffffffbb" />

@@ -112,6 +112,7 @@ final class FilmCameraEngine: NSObject {
     private var captureOrientation: AVCaptureVideoOrientation = .portrait
     private var framingZoomScale: Float = 1.0
     private var framingPanOffset: SIMD2<Float> = .zero
+    private var frontMirrorEnabled: Bool = true
 
     /// Called on the main thread so the host can fit its preview to the effective crop.
     var onAspectRatioChange: ((CameraPreset.AspectRatio) -> Void)?
@@ -193,6 +194,16 @@ final class FilmCameraEngine: NSObject {
         sessionQueue.async { [weak self] in
             guard let self, self.captureSession.isRunning else { return }
             self.captureSession.stopRunning()
+        }
+    }
+
+    /// Mirror only the front camera when enabled. AVFoundation connections are
+    /// updated on the session queue so toggles cannot race camera changes.
+    func setFrontMirrorEnabled(_ enabled: Bool) {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.frontMirrorEnabled = enabled
+            self.updateCaptureConnections()
         }
     }
 
@@ -377,7 +388,8 @@ final class FilmCameraEngine: NSObject {
             if connection.isVideoOrientationSupported { connection.videoOrientation = captureOrientation }
             if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = captureSession.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first?.device.position == .front
+                let isFront = captureSession.inputs.compactMap { $0 as? AVCaptureDeviceInput }.first?.device.position == .front
+                connection.isVideoMirrored = isFront && frontMirrorEnabled
             }
         }
     }

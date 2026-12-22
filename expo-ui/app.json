@@ -23,11 +23,18 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "\u5f00\u542f\u4f4d\u7f6e\u4fe1\u606f\u540e\uff0c\u5141\u8bb8\u53d6\u666f \u8bb0\u5f55\u62cd\u6444\u5730\u70b9\u3002"
+        }
+      ],
       "expo-font"
     ],
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "\u5f00\u542f\u4f4d\u7f6e\u4fe1\u606f\u540e\uff0c\u5141\u8bb8\u53d6\u666f \u8bb0\u5f55\u62cd\u6444\u5730\u70b9\u3002",
         "NSPhotoLibraryAddUsageDescription": "允许 取景 将拍摄的照片保存到相册。",
         "NSPhotoLibraryUsageDescription": "用于保存拍摄的照片到相册。"
       }
