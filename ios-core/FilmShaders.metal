@@ -7,20 +7,23 @@ struct VertexOut {
     float2 frameCoord; // Uncropped output UVs keep edge effects anchored to the selected frame.
 };
 
-// Must match Swift FilmParams: eight floats + float2, size/stride 40, alignment 8.
+// Must match Swift FilmParams: eight floats + two float2 + zoomScale + padding, size/stride 56, alignment 8.
 struct FilmParams {
-    float lutIntensity;       // offset 0: LUT 强度 (0.0 ~ 1.0)
-    float grainIntensity;     // offset 4: 胶片颗粒强度 (0.0 ~ 0.15)
-    float halationIntensity;  // offset 8: Warm highlight glow (0.0 ~ 1.0)
-    float lightLeakIntensity; // offset 12: Procedural edge exposure (0.0 ~ 1.0)
+    float lutIntensity;        // offset 0: LUT 强度 (0.0 ~ 1.0)
+    float grainIntensity;      // offset 4: 胶片颗粒强度 (0.0 ~ 0.15)
+    float halationIntensity;   // offset 8: Warm highlight glow (0.0 ~ 1.0)
+    float lightLeakIntensity;  // offset 12: Procedural edge exposure (0.0 ~ 1.0)
     float chromaticAberration; // offset 16: Normalized radial channel separation (0.0 ~ 1.0)
-    float vignetteStrength;   // offset 20: 暗角强度 (0.0 ~ 1.0)
-    float exposureOffset;     // offset 24: 曝光微调 (-1.0 ~ 1.0)
-    float timeSeed;           // offset 28: 随帧变化的时间戳，让颗粒具有动态呼吸感
-    float2 aspectScale;       // offset 32: 用于 Aspect-Fill 裁剪取景框比例
+    float vignetteStrength;    // offset 20: 暗角强度 (0.0 ~ 1.0)
+    float exposureOffset;      // offset 24: 曝光微调 (-1.0 ~ 1.0)
+    float timeSeed;            // offset 28: 随帧变化的时间戳，让颗粒具有动态呼吸感
+    float2 aspectScale;        // offset 32: 用于 Aspect-Fill 裁剪取景框比例
+    float2 panOffset;          // offset 40: source UV window translation
+    float zoomScale;           // offset 48: 1.0 ~ 5.0
+    float _padding;            // offset 52: explicit ABI padding
 };
 
-static_assert(sizeof(FilmParams) == 40, "FilmParams size must match Swift.");
+static_assert(sizeof(FilmParams) == 56, "FilmParams size must match Swift.");
 static_assert(alignof(FilmParams) == 8, "FilmParams alignment must match Swift.");
 
 // 无需顶点缓冲区，直接用 vertex_id 生成全屏三角形/四边形
@@ -44,7 +47,8 @@ vertex VertexOut filmVertexShader(uint vertexID [[vertex_id]],
     out.position = float4(positions[vertexID], 0.0, 1.0);
     // 以中心 (0.5, 0.5) 为锚点进行 Aspect-Fill UV 缩放，避免取景器拉伸变形
     float2 centeredUV = texCoords[vertexID] - 0.5;
-    out.texCoord = centeredUV * params.aspectScale + 0.5;
+    float2 effectiveScale = params.aspectScale / max(params.zoomScale, 1.0);
+    out.texCoord = centeredUV * effectiveScale + 0.5 + params.panOffset;
     out.frameCoord = texCoords[vertexID];
     return out;
 }
@@ -77,12 +81,13 @@ fragment float4 filmFragmentShader(VertexOut in [[stage_in]],
 
     float4 src = cameraTexture.sample(texSampler, uv);
     float3 color = src.rgb;
+    float2 effectiveScale = params.aspectScale / max(params.zoomScale, 1.0);
 
     // Radial red/blue displacement grows gently toward the frame edges and vanishes at the center.
     if (params.chromaticAberration > 0.001) {
         float2 radial = in.frameCoord - 0.5;
         float edgeWeight = smoothstep(0.12, 0.65, length(radial));
-        float2 offset = radial * edgeWeight * params.chromaticAberration * 0.006 * params.aspectScale;
+        float2 offset = radial * edgeWeight * params.chromaticAberration * 0.006 * effectiveScale;
         color.r = cameraTexture.sample(texSampler, uv + offset).r;
         color.b = cameraTexture.sample(texSampler, uv - offset).b;
     }
@@ -112,7 +117,7 @@ fragment float4 filmFragmentShader(VertexOut in [[stage_in]],
             float2(0.7071, -0.7071), float2(-0.7071, -0.7071)
         };
         float2 sourceSize = float2(cameraTexture.get_width(), cameraTexture.get_height());
-        float shortEdge = min(sourceSize.x * params.aspectScale.x, sourceSize.y * params.aspectScale.y);
+        float shortEdge = min(sourceSize.x * effectiveScale.x, sourceSize.y * effectiveScale.y);
         float2 radiusUV = (shortEdge * 0.008) / sourceSize;
         float glow = 0.0;
         for (uint i = 0; i < 8; ++i) {

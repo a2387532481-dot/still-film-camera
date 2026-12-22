@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { FilmPreset, filmStyles } from '../presets';
+import { FilmPreset, FramingState, filmStyles, clampFraming } from '../presets';
 import { mono } from '../theme';
 import { FilmAdjustments } from '../adjustments';
 
-type Props = { preset: FilmPreset; adjustments: FilmAdjustments; dateStamp?: string; framing?: boolean };
+type Props = { preset: FilmPreset; adjustments: FilmAdjustments; dateStamp?: string; framing?: FramingState | boolean };
 
 // Stable dots let slider gestures update one layer's opacity without rebuilding the texture.
 const grainDots = Array.from({ length: 192 }, (_, index) => <View key={`grain-${index}`} style={{
@@ -45,9 +45,13 @@ export function FilmLook({ preset, adjustments, dateStamp, framing = false }: Pr
   );
 }
 
-export function FilmPhoto({ uri, preset, adjustments, dateStamp }: Props & { uri: string }) {
-  return <View style={styles.photo}>
-    <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments)]}>
+export function FilmPhoto({ uri, preset, adjustments, dateStamp, framing }: Props & { uri: string }) {
+  const safeFraming = framing && typeof framing !== 'boolean' ? clampFraming(framing) : undefined;
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  return <View style={styles.photo} onLayout={({ nativeEvent: { layout } }) => setSize({ width: layout.width, height: layout.height })}>
+    <View testID="source-look" style={[StyleSheet.absoluteFill, sourceLook(preset, adjustments), safeFraming && {
+      transform: [{ translateX: safeFraming.panX * size.width }, { translateY: safeFraming.panY * size.height }, { scale: safeFraming.zoom }],
+    }]}>
       <Image source={{ uri }} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
     </View>
     <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} />

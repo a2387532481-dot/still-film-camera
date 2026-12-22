@@ -10,7 +10,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { CapturedFrame, FilmPreset, AspectRatio, FrameOrientation, effectiveRatioLabel, formatDateStamp, presets, ratios } from './src/presets';
+import { CapturedFrame, FilmPreset, AspectRatio, FrameOrientation, FramingState, clampFraming, formatDateStamp, framingCropRect, presets, ratios } from './src/presets';
 import { colors, mono } from './src/theme';
 import { TopBar } from './src/components/TopBar';
 import { LowerToolStrip, FlashMode } from './src/components/LowerToolStrip';
@@ -39,6 +39,7 @@ function FilmCamera() {
   const railWidth = width < 620 ? 204 : 236;
   const [ratio, setRatio] = useState<AspectRatio>('4:3');
   const [frameOrientation, setFrameOrientation] = useState<FrameOrientation>('portrait');
+  const [framing, setFraming] = useState<FramingState>({ zoom: 1, panX: 0, panY: 0 });
   const [flash, setFlash] = useState<FlashMode>('auto');
   const [wantsDate, setWantsDate] = useState(true);
   const [facing, setFacing] = useState<CameraType>('back');
@@ -143,14 +144,9 @@ function FilmCamera() {
       let saveUri = uri;
       try {
         if (!photoSize) throw new Error('photo dimensions unavailable');
-        const [unitWidth, unitHeight] = effectiveRatioLabel(captured.ratio, captured.frameOrientation).split(':').map(Number);
-        const scale = Math.floor(Math.min(photoSize.width / unitWidth, photoSize.height / unitHeight));
-        if (scale < 1) throw new Error('photo too small to crop');
-        const width = unitWidth * scale;
-        const height = unitHeight * scale;
-        const cropped = await ImageManipulator.manipulateAsync(uri, [{ crop: {
-          originX: Math.floor((photoSize.width - width) / 2), originY: Math.floor((photoSize.height - height) / 2), width, height,
-        } }], { compress: 0.95, format: ImageManipulator.SaveFormat.JPEG });
+        const crop = framingCropRect(photoSize, captured.ratio, captured.frameOrientation, captured.framing);
+        if (crop.width < 1 || crop.height < 1) throw new Error('photo too small to crop');
+        const cropped = await ImageManipulator.manipulateAsync(uri, [{ crop }], { compress: 0.95, format: ImageManipulator.SaveFormat.JPEG });
         saveUri = cropped.uri;
       } catch (error) {
         console.warn('Photo crop failed; saving original', error);
@@ -186,6 +182,7 @@ function FilmCamera() {
         adjustments: { ...adjustments },
         ratio,
         frameOrientation,
+        framing: clampFraming(framing),
         dateStamp: dateEnabled,
         capturedAt,
         number,
@@ -218,7 +215,7 @@ function FilmCamera() {
   const topBar = <TopBar preset={preset} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
     adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
     onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
-    onFlip={() => { selectionHaptic(); setCameraReady(false); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
+    onFlip={() => { selectionHaptic(); setCameraReady(false); setFraming({ zoom: 1, panX: 0, panY: 0 }); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
   const adjustmentPanel = <AdjustmentPanel landscape={landscape} cameraName={preset.name} values={adjustments} disabled={busy}
     onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
     onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />;
@@ -226,8 +223,8 @@ function FilmCamera() {
     <Animated.View pointerEvents={adjustmentsVisible ? 'none' : 'auto'} accessibilityElementsHidden={adjustmentsVisible} importantForAccessibility={adjustmentsVisible ? 'no-hide-descendants' : 'auto'}
       style={[StyleSheet.absoluteFill, { opacity: adjustmentProgress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 0, 0] }) }]}>
       <LowerToolStrip ratio={ratio} frameOrientation={frameOrientation} flash={flash} disabled={busy || adjustmentsVisible}
-        onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); }}
-        onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); }}
+        onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); setFraming((value) => clampFraming(value)); }}
+        onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); setFraming((value) => clampFraming(value)); }}
         onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }} />
     </Animated.View>
     {adjustmentsVisible && <Animated.View style={{ opacity: adjustmentProgress }}>{adjustmentPanel}</Animated.View>}
@@ -235,7 +232,7 @@ function FilmCamera() {
   const shutterRow = <View testID="shutter-row" style={[styles.shutterRow, compact && styles.compactShutterRow, landscape && styles.landscapeShutterRow]}>
     <Animated.View style={[styles.shutterSlot, { transform: [{ scale: thumbnailScale }] }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={count ? `打开最近拍摄的照片，第${count}张` : '打开照片预览'} disabled={busy} onPress={openPreview} style={({ pressed }) => [styles.thumbnailButton, landscape && styles.landscapeThumbnail, pressed && { opacity: 0.65 }]}>
-        {frame ? <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} /> : <View style={styles.emptyThumb}><Ionicons name="images-outline" size={20} color={colors.muted} /></View>}
+        {frame ? <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} framing={frame.framing} /> : <View style={styles.emptyThumb}><Ionicons name="images-outline" size={20} color={colors.muted} /></View>}
         {count > 0 && <View style={styles.countBadge}><Text style={styles.countText}>{count}</Text></View>}
       </Pressable>
     </Animated.View>
@@ -262,6 +259,7 @@ function FilmCamera() {
         {!landscape && topBar}
         <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
           facing={facing} flash={flash} live={live} checkingPermission={checkingPermission} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
+          framing={framing} onFramingChange={setFraming} onResetFraming={() => setFraming({ zoom: 1, panX: 0, panY: 0 })}
           onReady={() => setCameraReady(true)}
           onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用'); }}
           onPermission={() => { void enableCamera(); }} permissionMessage={permissionMessage} permissionLabel={permissionLabel} busy={busy || requesting} />

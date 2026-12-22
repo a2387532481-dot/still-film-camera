@@ -46,7 +46,7 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
       {frame ? <>
         <View style={[styles.content, landscape && styles.landscapeContent]}>
           <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: aspect }]}>
-            <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
+            <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} framing={frame.framing} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
           </View>
           <View style={[styles.details, landscape && styles.landscapeDetails]}>
             <Text style={styles.caption}>{frame.preset.name} · {effectiveRatioLabel(frame.ratio, frame.frameOrientation)}</Text>

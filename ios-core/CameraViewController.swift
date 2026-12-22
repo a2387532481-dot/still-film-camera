@@ -4,7 +4,7 @@ import Photos
 import UIKit
 
 /// Minimal camera: three top actions, framing tools, and a three-slot shutter row.
-final class CameraViewController: UIViewController {
+final class CameraViewController: UIViewController, UIGestureRecognizerDelegate {
     private let mtkView = MTKView()
     private var engine: FilmCameraEngine?
     private let presets = CameraPreset.load()
@@ -27,6 +27,7 @@ final class CameraViewController: UIViewController {
     private let reticles = CAShapeLayer()
     private let flashOverlay = UIView()
     private let toastLabel = UILabel()
+    private let zoomBadge = UIButton(type: .system)
     private let shutterFeedback = UIImpactFeedbackGenerator(style: .medium)
     private let selectionFeedback = UISelectionFeedbackGenerator()
     private var recentImage: UIImage?
@@ -37,6 +38,8 @@ final class CameraViewController: UIViewController {
     private var isCapturing = false
     private var isLandscapeLayout = false
     private var toastWorkItem: DispatchWorkItem?
+    private var zoomBadgeWorkItem: DispatchWorkItem?
+    private var pinchStartZoom: Float = 1.0
     private var viewfinderAspectConstraint: NSLayoutConstraint?
     private var viewfinderAspectIsLandscape = false
     private var portraitLayoutConstraints: [NSLayoutConstraint] = []
@@ -325,6 +328,19 @@ final class CameraViewController: UIViewController {
         flashOverlay.alpha = 0
         flashOverlay.isUserInteractionEnabled = false
         mtkView.addSubview(flashOverlay)
+        configureFramingGestures()
+        zoomBadge.translatesAutoresizingMaskIntoConstraints = false
+        zoomBadge.isHidden = true
+        zoomBadge.alpha = 0
+        zoomBadge.setTitleColor(.white, for: .normal)
+        zoomBadge.titleLabel?.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        zoomBadge.backgroundColor = UIColor.black.withAlphaComponent(0.52)
+        zoomBadge.layer.cornerRadius = 15
+        zoomBadge.clipsToBounds = true
+        zoomBadge.contentEdgeInsets = UIEdgeInsets(top: 6, left: 11, bottom: 6, right: 11)
+        zoomBadge.accessibilityLabel = "构图倍率，轻点重置"
+        zoomBadge.addTarget(self, action: #selector(didTapZoomBadge), for: .touchUpInside)
+        mtkView.addSubview(zoomBadge)
         NSLayoutConstraint.activate([
             mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
             mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
@@ -336,7 +352,89 @@ final class CameraViewController: UIViewController {
             flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
             flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
             flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor)
+            ,zoomBadge.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor)
+            ,zoomBadge.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 12)
         ])
+    }
+
+    private func configureFramingGestures() {
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 2
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(didDoubleTapViewfinder))
+        doubleTap.numberOfTapsRequired = 2
+        [pinch, pan, doubleTap].forEach {
+            $0.delegate = self
+            mtkView.addGestureRecognizer($0)
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer)
+            || (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer)
+    }
+
+    @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+        guard let engine else { return }
+        if recognizer.state == .began { pinchStartZoom = engine.currentZoomScale }
+        if recognizer.state == .began || recognizer.state == .changed {
+            let result = engine.updateFraming(zoomScale: pinchStartZoom * Float(recognizer.scale), panDeltaInView: .zero)
+            showFramingBadge(result.zoomScale)
+        } else if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed {
+            scheduleFramingBadgeFade()
+        }
+    }
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let engine else { return }
+        let zoom = engine.currentZoomScale
+        guard zoom > 1.01 || recognizer.numberOfTouches > 1 else { return }
+        let translation = recognizer.translation(in: mtkView)
+        recognizer.setTranslation(.zero, in: mtkView)
+        let size = mtkView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let result = engine.updateFraming(
+            zoomScale: zoom,
+            panDeltaInView: SIMD2<Float>(Float(translation.x / size.width), Float(translation.y / size.height))
+        )
+        if recognizer.state == .began || recognizer.state == .changed { showFramingBadge(result.zoomScale) }
+        if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed { scheduleFramingBadgeFade() }
+    }
+
+    @objc private func didDoubleTapViewfinder() {
+        resetFramingWithFeedback()
+    }
+
+    @objc private func didTapZoomBadge() {
+        resetFramingWithFeedback()
+    }
+
+    private func resetFramingWithFeedback() {
+        guard let engine else { return }
+        selectionFeedback.selectionChanged()
+        _ = engine.resetFraming()
+        zoomBadgeWorkItem?.cancel()
+        UIView.animate(withDuration: 0.18, animations: { self.zoomBadge.alpha = 0 }) { _ in self.zoomBadge.isHidden = true }
+    }
+
+    private func showFramingBadge(_ zoom: Float) {
+        guard zoom > 1.001 else { return }
+        zoomBadgeWorkItem?.cancel()
+        zoomBadge.setTitle(String(format: "%.1f×", zoom), for: .normal)
+        zoomBadge.isHidden = false
+        UIView.animate(withDuration: 0.12) { self.zoomBadge.alpha = 1 }
+    }
+
+    private func scheduleFramingBadgeFade() {
+        zoomBadgeWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.engine?.currentZoomScale ?? 1 > 1.001 else { return }
+            UIView.animate(withDuration: 0.25, animations: { self.zoomBadge.alpha = 0 }) { _ in self.zoomBadge.isHidden = true }
+        }
+        zoomBadgeWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     private func configureToast() {

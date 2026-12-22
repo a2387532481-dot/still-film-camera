@@ -3,6 +3,7 @@ import CoreImage
 import ImageIO
 import Metal
 import MetalKit
+import simd
 import UIKit
 
 enum FrameOrientation: String, Codable {
@@ -10,7 +11,7 @@ enum FrameOrientation: String, Codable {
 }
 
 /// 传递给 Metal Shader 的均匀参数结构体（内存布局需与 FilmShaders.metal 完全一致）
-/// Eight 32-bit scalars followed by one 8-byte-aligned SIMD2: 40-byte size/stride, alignment 8.
+/// Eight 32-bit scalars followed by three 8-byte-aligned SIMD2/scalars: 56-byte size/stride, alignment 8.
 struct FilmParams {
     var lutIntensity: Float = 1.0             // offset 0
     var grainIntensity: Float = 0.06          // offset 4
@@ -21,10 +22,13 @@ struct FilmParams {
     var exposureOffset: Float = 0.0          // offset 24
     var timeSeed: Float = 0.0                // offset 28
     var aspectScale: SIMD2<Float> = SIMD2<Float>(1.0, 1.0) // offset 32
+    var panOffset: SIMD2<Float> = .zero      // offset 40
+    var zoomScale: Float = 1.0               // offset 48
+    var _padding: Float = 0.0                // offset 52
 
     static var hasExpectedLayout: Bool {
-        MemoryLayout<Self>.size == 40
-            && MemoryLayout<Self>.stride == 40
+        MemoryLayout<Self>.size == 56
+            && MemoryLayout<Self>.stride == 56
             && MemoryLayout<Self>.alignment == 8
             && MemoryLayout<Self>.offset(of: \.lutIntensity) == 0
             && MemoryLayout<Self>.offset(of: \.grainIntensity) == 4
@@ -35,6 +39,9 @@ struct FilmParams {
             && MemoryLayout<Self>.offset(of: \.exposureOffset) == 24
             && MemoryLayout<Self>.offset(of: \.timeSeed) == 28
             && MemoryLayout<Self>.offset(of: \.aspectScale) == 32
+            && MemoryLayout<Self>.offset(of: \.panOffset) == 40
+            && MemoryLayout<Self>.offset(of: \.zoomScale) == 48
+            && MemoryLayout<Self>.offset(of: \._padding) == 52
     }
 }
 
@@ -99,6 +106,8 @@ final class FilmCameraEngine: NSObject {
     private var aspectRatioOverride: CameraPreset.AspectRatio?
     private var frameOrientation: FrameOrientation = .portrait
     private var captureOrientation: AVCaptureVideoOrientation = .portrait
+    private var framingZoomScale: Float = 1.0
+    private var framingPanOffset: SIMD2<Float> = .zero
 
     /// Called on the main thread so the host can fit its preview to the effective crop.
     var onAspectRatioChange: ((CameraPreset.AspectRatio) -> Void)?
@@ -123,6 +132,8 @@ final class FilmCameraEngine: NSObject {
         let params: FilmParams
         let lutTexture: MTLTexture
         let outputAspect: Double
+        let zoomScale: Float
+        let panOffset: SIMD2<Float>
         let completion: (UIImage?) -> Void
     }
     private var photoCaptureState: PhotoCaptureState?
@@ -181,6 +192,69 @@ final class FilmCameraEngine: NSObject {
         }
     }
 
+    /// Current zoom, clamped to the supported optical framing range.
+    var currentZoomScale: Float {
+        textureLock.lock()
+        defer { textureLock.unlock() }
+        return framingZoomScale
+    }
+
+    /// Atomically apply a zoom and a normalized view-space pan delta. A right/down
+    /// finger drag moves the source window left/up, hence the negative delta.
+    @discardableResult
+    func updateFraming(zoomScale: Float, panDeltaInView: SIMD2<Float>) -> (zoomScale: Float, panOffset: SIMD2<Float>) {
+        textureLock.lock()
+        let zoom = Self.clampedZoom(zoomScale)
+        let baseScale = currentBaseAspectScaleLocked()
+        let effectiveScale = baseScale / zoom
+        framingZoomScale = zoom
+        framingPanOffset -= panDeltaInView * effectiveScale
+        framingPanOffset = Self.clampPan(framingPanOffset, baseScale: baseScale, zoomScale: zoom)
+        storedParams.zoomScale = zoom
+        storedParams.panOffset = framingPanOffset
+        let result = (zoom, framingPanOffset)
+        textureLock.unlock()
+        return result
+    }
+
+    @discardableResult
+    func resetFraming() -> (zoomScale: Float, panOffset: SIMD2<Float>) {
+        textureLock.lock()
+        framingZoomScale = 1.0
+        framingPanOffset = .zero
+        storedParams.zoomScale = 1.0
+        storedParams.panOffset = .zero
+        let result = (framingZoomScale, framingPanOffset)
+        textureLock.unlock()
+        return result
+    }
+
+    private static func clampedZoom(_ value: Float) -> Float {
+        value.isFinite ? min(max(value, 1.0), 5.0) : 1.0
+    }
+
+    private static func clampPan(_ panOffset: SIMD2<Float>, baseScale: SIMD2<Float>, zoomScale: Float) -> SIMD2<Float> {
+        let zoom = clampedZoom(zoomScale)
+        let effectiveScale = baseScale / zoom
+        let maxPan = simd_max(SIMD2<Float>(repeating: 0), (SIMD2<Float>(repeating: 1) - effectiveScale) * 0.5)
+        return simd_clamp(panOffset, -maxPan, maxPan)
+    }
+
+    private func currentBaseAspectScaleLocked() -> SIMD2<Float> {
+        if let texture = currentCameraTexture {
+            return Self.aspectScale(sourceWidth: texture.width, sourceHeight: texture.height,
+                                    outputAspect: Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape))
+        }
+        return storedParams.aspectScale
+    }
+
+    private func applyFramingClampLocked(baseScale: SIMD2<Float>) {
+        framingZoomScale = Self.clampedZoom(framingZoomScale)
+        framingPanOffset = Self.clampPan(framingPanOffset, baseScale: baseScale, zoomScale: framingZoomScale)
+        storedParams.zoomScale = framingZoomScale
+        storedParams.panOffset = framingPanOffset
+    }
+
     /// Reconfigure the input on the session queue and restore it if the switch fails.
     func flipCamera(completion: @escaping (Bool) -> Void) {
         sessionQueue.async { [weak self] in
@@ -205,6 +279,10 @@ final class FilmCameraEngine: NSObject {
             // Do not display the previous camera's last frame during the switch.
             self.textureLock.lock()
             self.currentCameraTexture = nil
+            self.framingZoomScale = 1.0
+            self.framingPanOffset = .zero
+            self.storedParams.zoomScale = 1.0
+            self.storedParams.panOffset = .zero
             self.textureLock.unlock()
             DispatchQueue.main.async { completion(success) }
         }
@@ -233,6 +311,7 @@ final class FilmCameraEngine: NSObject {
                 sourceWidth: texture.width, sourceHeight: texture.height,
                 outputAspect: Self.outputAspect(ratio, landscape: frameOrientation == .landscape)
             )
+            applyFramingClampLocked(baseScale: storedParams.aspectScale)
         }
         textureLock.unlock()
         notifyAspectRatioChange(ratio)
@@ -248,6 +327,7 @@ final class FilmCameraEngine: NSObject {
                 sourceWidth: texture.width, sourceHeight: texture.height,
                 outputAspect: Self.outputAspect(ratio, landscape: orientation == .landscape)
             )
+            applyFramingClampLocked(baseScale: storedParams.aspectScale)
         }
         textureLock.unlock()
     }
@@ -322,6 +402,7 @@ final class FilmCameraEngine: NSObject {
                 sourceWidth: texture.width, sourceHeight: texture.height,
                 outputAspect: Self.outputAspect(effectiveRatio, landscape: frameOrientation == .landscape)
             )
+            applyFramingClampLocked(baseScale: storedParams.aspectScale)
         }
         textureLock.unlock()
         notifyAspectRatioChange(effectiveRatio)
@@ -367,9 +448,12 @@ final class FilmCameraEngine: NSObject {
             DispatchQueue.main.async { completion(nil) }
             return
         }
+        applyFramingClampLocked(baseScale: storedParams.aspectScale)
         photoCaptureState = PhotoCaptureState(
             uniqueID: settings.uniqueID, params: storedParams, lutTexture: currentLUTTexture,
             outputAspect: Double(Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape)),
+            zoomScale: framingZoomScale,
+            panOffset: framingPanOffset,
             completion: completion
         )
         textureLock.unlock()
@@ -478,10 +562,14 @@ final class FilmCameraEngine: NSObject {
         passDesc.colorAttachments[0].storeAction = .store
 
         var photoParams = state.params
-        photoParams.aspectScale = Self.aspectScale(
+        let baseScale = Self.aspectScale(
             sourceWidth: sourceTexture.width, sourceHeight: sourceTexture.height,
             outputAspect: Float(width) / Float(height)
         )
+        let zoom = Self.clampedZoom(state.zoomScale)
+        photoParams.aspectScale = baseScale
+        photoParams.zoomScale = zoom
+        photoParams.panOffset = Self.clampPan(state.panOffset, baseScale: baseScale, zoomScale: zoom)
         photoParams.timeSeed = Float.random(in: 0...1000)
 
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return nil }
@@ -634,6 +722,12 @@ extension FilmCameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
 
         textureLock.lock()
         currentCameraTexture = mtlTexture
+        let baseScale = Self.aspectScale(
+            sourceWidth: mtlTexture.width, sourceHeight: mtlTexture.height,
+            outputAspect: Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape)
+        )
+        storedParams.aspectScale = baseScale
+        applyFramingClampLocked(baseScale: baseScale)
         textureLock.unlock()
     }
 }
@@ -646,17 +740,21 @@ extension FilmCameraEngine: MTKViewDelegate {
         textureLock.lock()
         let cameraTex = currentCameraTexture
         let lutTex = currentLUTTexture
-        var frameParams = storedParams
         let ratio = currentAspectRatio
         let landscape = frameOrientation == .landscape
-        textureLock.unlock()
-
-        guard let cameraTex else { return }
         // Use the same selected crop as the photo, independent of drawable resolution.
-        frameParams.aspectScale = Self.aspectScale(
+        guard let cameraTex else {
+            textureLock.unlock()
+            return
+        }
+        let baseScale = Self.aspectScale(
             sourceWidth: cameraTex.width, sourceHeight: cameraTex.height,
             outputAspect: Self.outputAspect(ratio, landscape: landscape)
         )
+        storedParams.aspectScale = baseScale
+        applyFramingClampLocked(baseScale: baseScale)
+        var frameParams = storedParams
+        textureLock.unlock()
         frameParams.timeSeed = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 100.0))
 
         guard let drawable = view.currentDrawable,
