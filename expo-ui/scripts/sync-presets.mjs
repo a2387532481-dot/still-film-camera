@@ -4,17 +4,26 @@ import { fileURLToPath } from 'node:url';
 const source = new URL('../../FilmCameraCore/presets.json', import.meta.url);
 const destination = new URL('../src/data/presets.json', import.meta.url);
 const expected = [
-  ['cpm35', 'CPM35', '4:3', true],
-  ['fuji-nc', 'Fuji NC', '4:3', true],
-  ['d-classic', 'D Classic', '1:1', true],
-  ['ccd-r', 'CCD-R', '4:3', false],
-  ['135-half', '135 Half', '3:2', true],
+  ['cpm35', 'CPM35', '4:3', true, false],
+  ['fuji-nc', 'Fuji NC', '4:3', true, false],
+  ['d-classic', 'D Classic', '1:1', true, false],
+  ['ccd-r', 'CCD-R', '4:3', false, false],
+  ['135-half', '135 Half', '3:2', true, false],
+  ['gr3-neg', 'GR3 Neg', '4:3', true, false],
+  ['lumix-l', 'Lumix L', '16:9', false, false],
+  ['inst-p', 'Inst P', '4:3', true, true],
 ];
 
 const presets = JSON.parse(await readFile(source, 'utf8'));
-for (const [id, name, aspectRatio, supportsDateStamp] of expected) {
+for (const [id, name, aspectRatio, supportsDateStamp, hasInstantFrame] of expected) {
   const preset = presets.find((item) => item.id === id);
-  if (!preset || preset.name !== name || preset.aspectRatio !== aspectRatio || preset.supportsDateStamp !== supportsDateStamp) {
+  if (
+    !preset ||
+    preset.name !== name ||
+    preset.aspectRatio !== aspectRatio ||
+    preset.supportsDateStamp !== supportsDateStamp ||
+    preset.hasInstantFrame !== hasInstantFrame
+  ) {
     throw new Error(`Unexpected source preset: ${id}. Check FilmCameraCore/presets.json.`);
   }
 }

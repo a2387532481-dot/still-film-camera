@@ -37,6 +37,7 @@ struct CameraPreset: Codable, Equatable, Identifiable {
     let exposureOffset: Float
     let aspectRatio: AspectRatio
     let supportsDateStamp: Bool
+    let hasInstantFrame: Bool
 
     static let builtIn: [CameraPreset] = [
         CameraPreset(
@@ -44,35 +45,56 @@ struct CameraPreset: Codable, Equatable, Identifiable {
             lutFileName: "CPM35.cube", lutIntensity: 1.0, grainIntensity: 0.065,
             halationIntensity: 0.32, lightLeakIntensity: 0.12, chromaticAberration: 0.16,
             vignetteStrength: 0.36, exposureOffset: 0.10,
-            aspectRatio: .fourByThree, supportsDateStamp: true
+            aspectRatio: .fourByThree, supportsDateStamp: true, hasInstantFrame: false
         ),
         CameraPreset(
             id: "fuji-nc", name: "Fuji NC", subtitle: "经典负片胶片",
             lutFileName: "FujiNC.cube", lutIntensity: 0.96, grainIntensity: 0.068,
             halationIntensity: 0.30, lightLeakIntensity: 0.02, chromaticAberration: 0.08,
             vignetteStrength: 0.34, exposureOffset: -0.08,
-            aspectRatio: .fourByThree, supportsDateStamp: true
+            aspectRatio: .fourByThree, supportsDateStamp: true, hasInstantFrame: false
         ),
         CameraPreset(
             id: "d-classic", name: "D Classic", subtitle: "柔和怀旧方画幅",
             lutFileName: "DClassic.cube", lutIntensity: 0.85, grainIntensity: 0.045,
             halationIntensity: 0.20, lightLeakIntensity: 0.06, chromaticAberration: 0.10,
             vignetteStrength: 0.28, exposureOffset: 0.05,
-            aspectRatio: .oneByOne, supportsDateStamp: true
+            aspectRatio: .oneByOne, supportsDateStamp: true, hasInstantFrame: false
         ),
         CameraPreset(
             id: "ccd-r", name: "CCD-R", subtitle: "清透便携数码",
             lutFileName: "CCD-R.cube", lutIntensity: 0.90, grainIntensity: 0.018,
             halationIntensity: 0.04, lightLeakIntensity: 0.0, chromaticAberration: 0.30,
             vignetteStrength: 0.15, exposureOffset: 0.08,
-            aspectRatio: .fourByThree, supportsDateStamp: false
+            aspectRatio: .fourByThree, supportsDateStamp: false, hasInstantFrame: false
         ),
         CameraPreset(
             id: "135-half", name: "135 Half", subtitle: "复古高颗粒半格",
             lutFileName: "135Half.cube", lutIntensity: 0.95, grainIntensity: 0.10,
             halationIntensity: 0.38, lightLeakIntensity: 0.24, chromaticAberration: 0.22,
             vignetteStrength: 0.42, exposureOffset: 0.15,
-            aspectRatio: .threeByTwo, supportsDateStamp: true
+            aspectRatio: .threeByTwo, supportsDateStamp: true, hasInstantFrame: false
+        ),
+        CameraPreset(
+            id: "gr3-neg", name: "GR3 Neg", subtitle: "理光街拍负片",
+            lutFileName: "GR3Neg.cube", lutIntensity: 0.95, grainIntensity: 0.036,
+            halationIntensity: 0.06, lightLeakIntensity: 0.0, chromaticAberration: 0.08,
+            vignetteStrength: 0.24, exposureOffset: 0.0,
+            aspectRatio: .fourByThree, supportsDateStamp: true, hasInstantFrame: false
+        ),
+        CameraPreset(
+            id: "lumix-l", name: "Lumix L", subtitle: "松下电影色彩",
+            lutFileName: "LumixL.cube", lutIntensity: 0.92, grainIntensity: 0.018,
+            halationIntensity: 0.04, lightLeakIntensity: 0.0, chromaticAberration: 0.05,
+            vignetteStrength: 0.14, exposureOffset: 0.0,
+            aspectRatio: .sixteenByNine, supportsDateStamp: false, hasInstantFrame: false
+        ),
+        CameraPreset(
+            id: "inst-p", name: "Inst P", subtitle: "一次成像相纸",
+            lutFileName: "InstP.cube", lutIntensity: 0.96, grainIntensity: 0.048,
+            halationIntensity: 0.14, lightLeakIntensity: 0.04, chromaticAberration: 0.12,
+            vignetteStrength: 0.35, exposureOffset: 0.02,
+            aspectRatio: .fourByThree, supportsDateStamp: true, hasInstantFrame: true
         )
     ]
 

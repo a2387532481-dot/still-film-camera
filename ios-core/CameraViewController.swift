@@ -8,6 +8,10 @@ import UIKit
 /// Minimal camera: three top actions, framing tools, and a three-slot shutter row.
 final class CameraViewController: UIViewController, UIGestureRecognizerDelegate, CLLocationManagerDelegate {
     private let mtkView = MTKView()
+    private let instantFrameCard = UIView()
+    private let instantDateLabel = UILabel()
+    private var standardViewfinderConstraints: [NSLayoutConstraint] = []
+    private var instantViewfinderConstraints: [NSLayoutConstraint] = []
     private var engine: FilmCameraEngine?
     private let presets = CameraPreset.load()
     private let topBar = UIView()
@@ -194,8 +198,30 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         }
         reticles.frame = mtkView.bounds
         reticles.path = path.cgPath
+        updateInstantFrameOverlay()
         updateBrightlineOverlay()
         CATransaction.commit()
+    }
+
+    private func updateInstantFrameOverlay() {
+        let isInstant = presets.indices.contains(selectedPresetIndex) && presets[selectedPresetIndex].hasInstantFrame
+        instantFrameCard.isHidden = !isInstant
+        guard isInstant, mtkView.frame.width > 0, mtkView.frame.height > 0 else { return }
+        let side = (mtkView.frame.width * 0.08).rounded()
+        let bottom = (mtkView.frame.height * 0.20).rounded()
+        instantFrameCard.frame = CGRect(
+            x: mtkView.frame.minX - side,
+            y: mtkView.frame.minY - side,
+            width: mtkView.frame.width + side * 2,
+            height: mtkView.frame.height + side + bottom
+        )
+        instantDateLabel.frame = CGRect(
+            x: side,
+            y: mtkView.frame.height + side + max(2, (bottom - 18) * 0.5),
+            width: max(0, mtkView.frame.width),
+            height: 18
+        )
+        instantDateLabel.isHidden = !dateEnabled
     }
 
     private func updateBrightlineOverlay() {
@@ -401,6 +427,17 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     private func configureViewfinder() {
+        instantFrameCard.backgroundColor = UIColor(red: 245.0 / 255.0, green: 244.0 / 255.0, blue: 239.0 / 255.0, alpha: 1)
+        instantFrameCard.layer.cornerRadius = 6
+        instantFrameCard.isUserInteractionEnabled = false
+        instantFrameCard.isHidden = true
+        viewfinderArea.addSubview(instantFrameCard)
+
+        instantDateLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        instantDateLabel.textColor = UIColor(red: 138.0 / 255.0, green: 135.0 / 255.0, blue: 126.0 / 255.0, alpha: 1)
+        instantDateLabel.isHidden = true
+        instantFrameCard.addSubview(instantDateLabel)
+
         mtkView.translatesAutoresizingMaskIntoConstraints = false
         mtkView.clipsToBounds = true
         mtkView.layer.cornerRadius = 16
@@ -505,13 +542,26 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         preferredWidth.priority = .defaultHigh
         let preferredHeight = mtkView.heightAnchor.constraint(equalTo: viewfinderArea.heightAnchor)
         preferredHeight.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
+        standardViewfinderConstraints = [
             mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
             mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor),
             mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor),
             preferredWidth,
-            preferredHeight,
+            preferredHeight
+        ]
+        let instantPreferredWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor, multiplier: 0.84)
+        instantPreferredWidth.priority = .defaultHigh
+        let instantPreferredHeight = mtkView.heightAnchor.constraint(equalTo: viewfinderArea.heightAnchor, multiplier: 0.76)
+        instantPreferredHeight.priority = .defaultHigh
+        instantViewfinderConstraints = [
+            mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor, constant: -16),
+            mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor, multiplier: 0.84),
+            mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor, multiplier: 0.76),
+            instantPreferredWidth,
+            instantPreferredHeight
+        ]
+        NSLayoutConstraint.activate(standardViewfinderConstraints + [
+            mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
             dateLabel.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor, constant: -14),
             dateLabel.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -48),
             adjustButton.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 8),
@@ -769,19 +819,10 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
 
     @objc private func didTapCamera() {
         guard !isCapturing else { return }
-        let picker = UIAlertController(title: "选择相机", message: nil, preferredStyle: .actionSheet)
-        picker.overrideUserInterfaceStyle = .dark
-        for (index, preset) in presets.enumerated() {
-            let title = "\(index == selectedPresetIndex ? "✓ " : "")\(preset.name) · \(preset.subtitle)"
-            picker.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                self?.selectionFeedback.selectionChanged()
-                self?.selectPreset(at: index)
-            })
+        let picker = CameraPickerViewController(presets: presets, selectedIndex: selectedPresetIndex) { [weak self] index in
+            self?.selectPreset(at: index)
         }
-        picker.addAction(UIAlertAction(title: "关闭", style: .cancel))
-        picker.popoverPresentationController?.sourceView = cameraButton
-        picker.popoverPresentationController?.sourceRect = cameraButton.bounds
-        present(picker, animated: true)
+        present(picker, animated: false)
     }
 
     private func selectPreset(at index: Int) {
@@ -789,7 +830,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         selectedPresetIndex = index
         let preset = presets[index]
         var configuration = UIButton.Configuration.plain()
-        configuration.image = retroCameraGlyph(for: index)
+        configuration.image = CameraGlyphRenderer.image(for: preset.id, size: CGSize(width: 56, height: 38))
         configuration.imagePlacement = .top
         configuration.imagePadding = 6
         configuration.contentInsets = .zero
@@ -803,40 +844,26 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         cameraButton.configuration = configuration
         cameraButton.accessibilityLabel = "选择相机，当前\(preset.name)"
         engine?.apply(preset: preset)
+        applyInstantFrameStyle(enabled: preset.hasInstantFrame, animated: view.window != nil)
         refreshAdjustmentPanel()
         refreshDate()
     }
 
-    private func retroCameraGlyph(for index: Int) -> UIImage {
-        let finishes: [(UIColor, UIColor)] = [
-            (UIColor(red: 0.20, green: 0.21, blue: 0.22, alpha: 1), UIColor(white: 0.76, alpha: 1)),
-            (UIColor(white: 0.72, alpha: 1), UIColor(white: 0.91, alpha: 1)),
-            (UIColor(red: 0.48, green: 0.34, blue: 0.24, alpha: 1), UIColor(red: 0.76, green: 0.58, blue: 0.37, alpha: 1)),
-            (UIColor(red: 0.43, green: 0.47, blue: 0.49, alpha: 1), UIColor(white: 0.84, alpha: 1)),
-            (UIColor(red: 0.39, green: 0.41, blue: 0.29, alpha: 1), UIColor(red: 0.65, green: 0.67, blue: 0.50, alpha: 1))
-        ]
-        let (leather, metal) = finishes[min(max(index, 0), finishes.count - 1)]
-        return UIGraphicsImageRenderer(size: CGSize(width: 54, height: 36)).image { context in
-            let body = UIBezierPath(roundedRect: CGRect(x: 2, y: 8, width: 50, height: 26), cornerRadius: 5)
-            leather.setFill(); body.fill()
-            metal.setStroke(); body.lineWidth = 1.2; body.stroke()
-            let top = UIBezierPath(roundedRect: CGRect(x: 7, y: 3, width: 37, height: 8), cornerRadius: 2)
-            metal.setFill(); top.fill()
-            let hump = UIBezierPath(roundedRect: CGRect(x: 17, y: 5, width: 17, height: 8), cornerRadius: 3)
-            leather.setFill(); hump.fill(); metal.setStroke(); hump.stroke()
-            UIColor(red: 0.10, green: 0.15, blue: 0.18, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(x: 7, y: 15, width: 9, height: 6), cornerRadius: 1).fill()
-            UIColor(white: 0.78, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(x: 40, y: 15, width: 5, height: 4), cornerRadius: 1).fill()
-            UIColor(white: 0.72, alpha: 1).setStroke()
-            UIBezierPath(ovalIn: CGRect(x: 19, y: 12, width: 21, height: 21)).stroke()
-            UIColor(white: 0.10, alpha: 1).setFill()
-            UIBezierPath(ovalIn: CGRect(x: 21, y: 14, width: 17, height: 17)).fill()
-            UIColor(red: 0.16, green: 0.32, blue: 0.38, alpha: 1).setFill()
-            UIBezierPath(ovalIn: CGRect(x: 24, y: 17, width: 11, height: 11)).fill()
-            UIColor(red: 0.88, green: 0.25, blue: 0.19, alpha: 1).setFill()
-            UIBezierPath(ovalIn: CGRect(x: 45, y: 12, width: 3, height: 3)).fill()
-            context.cgContext.setBlendMode(.screen)
+    private func applyInstantFrameStyle(enabled: Bool, animated: Bool) {
+        NSLayoutConstraint.deactivate(enabled ? standardViewfinderConstraints : instantViewfinderConstraints)
+        NSLayoutConstraint.activate(enabled ? instantViewfinderConstraints : standardViewfinderConstraints)
+        mtkView.layer.cornerRadius = enabled ? 2 : 16
+        mtkView.layer.borderColor = enabled
+            ? UIColor.black.withAlphaComponent(0.12).cgColor
+            : UIColor.white.withAlphaComponent(0.28).cgColor
+        if animated {
+            UIView.animate(withDuration: 0.24, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
+                self.view.layoutIfNeeded()
+                self.layoutViewfinderOverlays()
+            }
+        } else {
+            view.layoutIfNeeded()
+            layoutViewfinderOverlays()
         }
     }
 
@@ -854,8 +881,12 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     private func refreshDate() {
-        dateLabel.text = dateStamp(Date())
-        dateLabel.isHidden = !dateEnabled
+        let formatted = dateStamp(Date())
+        let isInstant = presets[selectedPresetIndex].hasInstantFrame
+        dateLabel.text = formatted
+        dateLabel.isHidden = !dateEnabled || isInstant
+        instantDateLabel.text = formatted
+        instantDateLabel.isHidden = !dateEnabled || !isInstant
         dateButton.isEnabled = presets[selectedPresetIndex].supportsDateStamp
         dateButton.tintColor = dateEnabled ? .systemYellow : .lightGray
         dateButton.accessibilityValue = dateEnabled ? "开启" : "关闭"
@@ -1157,6 +1188,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
         shutterButton.isEnabled = false
         for control in [ratioButton, rotateButton, flashButton, flipButton, cameraButton] { control.isEnabled = false }
         let stamp = dateEnabled ? dateStamp(Date()) : nil
+        let useInstantFrame = presets[selectedPresetIndex].hasInstantFrame
         shutterFeedback.impactOccurred()
         animateShutterFlash()
         engine.capturePhoto(flashMode: flashMode) { [weak self] image in
@@ -1166,7 +1198,12 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
             for control in [self.ratioButton, self.flashButton, self.flipButton, self.cameraButton] { control.isEnabled = true }
             self.rotateButton.isEnabled = self.selectedAspectRatio != .oneByOne
             guard let image else { self.showToast("拍摄失败，请重试"); return }
-            let result = stamp.map { self.stampImage(image, text: $0) } ?? image
+            let result: UIImage
+            if useInstantFrame {
+                result = self.applyInstantFrame(to: image, dateText: stamp)
+            } else {
+                result = stamp.map { self.stampImage(image, text: $0) } ?? image
+            }
             self.recentImage = result
             self.photoCount += 1
             self.thumbnailButton.setImage(result.withRenderingMode(.alwaysOriginal), for: .normal)
@@ -1188,6 +1225,36 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
             let size = (text as NSString).size(withAttributes: attributes)
             let inset = image.size.width * 0.045
             (text as NSString).draw(at: CGPoint(x: image.size.width - size.width - inset, y: image.size.height - size.height - inset), withAttributes: attributes)
+        }
+    }
+
+    private func applyInstantFrame(to image: UIImage, dateText: String?) -> UIImage {
+        let side = (image.size.width * 0.08).rounded()
+        let bottom = (image.size.height * 0.20).rounded()
+        let canvasSize = CGSize(width: image.size.width + side * 2, height: image.size.height + side + bottom)
+        let photoRect = CGRect(x: side, y: side, width: image.size.width, height: image.size.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: canvasSize, format: format).image { context in
+            UIColor(red: 245.0 / 255.0, green: 244.0 / 255.0, blue: 239.0 / 255.0, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: canvasSize))
+            image.draw(in: photoRect)
+            let borderWidth = max(2, image.size.width * 0.0025)
+            UIColor.black.withAlphaComponent(0.12).setStroke()
+            let innerPath = UIBezierPath(rect: photoRect.insetBy(dx: borderWidth * 0.5, dy: borderWidth * 0.5))
+            innerPath.lineWidth = borderWidth
+            innerPath.stroke()
+            if let dateText {
+                let font = UIFont.monospacedSystemFont(ofSize: max(20, image.size.width * 0.032), weight: .regular)
+                let attributes: [NSAttributedString.Key: Any] = [
+                    .font: font,
+                    .foregroundColor: UIColor(red: 138.0 / 255.0, green: 135.0 / 255.0, blue: 126.0 / 255.0, alpha: 1)
+                ]
+                let textSize = (dateText as NSString).size(withAttributes: attributes)
+                let y = photoRect.maxY + (bottom - textSize.height) * 0.5
+                (dateText as NSString).draw(at: CGPoint(x: side, y: y), withAttributes: attributes)
+            }
         }
     }
 

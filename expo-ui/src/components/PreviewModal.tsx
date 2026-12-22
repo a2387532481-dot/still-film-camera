@@ -23,7 +23,11 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
   const availableWidth = width - insets.left - insets.right - (landscape ? 276 : 48);
   const availableHeight = height - insets.top - insets.bottom - (landscape ? 104 : 210);
   const aspect = frame ? ratioValue(frame.ratio, frame.frameOrientation) : 3 / 4;
-  const photoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * aspect));
+  const isInstant = !!frame?.preset.hasInstantFrame;
+  const rawPhotoWidth = Math.max(1, Math.min(availableWidth, 440, Math.max(80, availableHeight) * aspect));
+  const photoWidth = isInstant ? Math.round(rawPhotoWidth * 0.84) : rawPhotoWidth;
+  const instantSide = Math.round(photoWidth * 0.08);
+  const instantBottom = Math.round((photoWidth / aspect) * 0.20);
   const saveLabel = saveStatus === 'saving' ? '正在保存…'
     : saveStatus === 'saved' ? '重新保存到相册'
     : saveStatus === 'denied' ? '检查相册权限'
@@ -45,8 +49,11 @@ export function PreviewModal({ frame, visible, saveStatus, onClose, onSave }: Pr
       </View>
       {frame ? <>
         <View style={[styles.content, landscape && styles.landscapeContent]}>
-          <View testID="captured-frame" style={[styles.photo, { width: photoWidth, aspectRatio: aspect }]}>
-            <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} framing={frame.framing} dateStamp={frame.dateStamp ? formatDateStamp(frame.capturedAt) : undefined} />
+          <View style={isInstant ? [styles.instantPaper, { paddingTop: instantSide, paddingHorizontal: instantSide, paddingBottom: instantBottom }] : undefined}>
+            <View testID="captured-frame" style={[styles.photo, isInstant && styles.instantInnerPhoto, { width: photoWidth, aspectRatio: aspect }]}>
+              <FilmPhoto uri={frame.uri} preset={frame.preset} adjustments={frame.adjustments} framing={frame.framing} dateStamp={frame.dateStamp && !isInstant ? formatDateStamp(frame.capturedAt) : undefined} />
+            </View>
+            {isInstant && frame.dateStamp && <Text style={[styles.instantDate, { left: instantSide, bottom: Math.max(8, Math.round((instantBottom - 16) / 2)) }]}>{formatDateStamp(frame.capturedAt)}</Text>}
           </View>
           <View style={[styles.details, landscape && styles.landscapeDetails]}>
             <Text style={styles.caption}>{frame.preset.name} · {effectiveRatioLabel(frame.ratio, frame.frameOrientation)}</Text>
@@ -76,6 +83,9 @@ const styles = StyleSheet.create({
   content: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   landscapeContent: { flexDirection: 'row', gap: 20, paddingHorizontal: 16 },
   photo: { overflow: 'hidden', borderRadius: 4 },
+  instantPaper: { backgroundColor: '#f5f4ef', borderRadius: 6, position: 'relative' },
+  instantInnerPhoto: { borderRadius: 1, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
+  instantDate: { position: 'absolute', fontFamily: mono, fontSize: 11, color: '#8a877e', letterSpacing: 1 },
   details: { alignItems: 'center', minHeight: 54 },
   landscapeDetails: { width: 204, alignItems: 'stretch', justifyContent: 'center', gap: 9 },
   caption: { marginTop: 16, fontFamily: mono, fontSize: 12, color: colors.cream, textAlign: 'center' },

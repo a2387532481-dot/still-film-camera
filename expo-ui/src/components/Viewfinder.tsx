@@ -5,7 +5,7 @@ import { CameraType, CameraView } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { AspectRatio, FilmPreset, FrameOrientation, FramingState, clampFraming, effectiveRatioLabel, ratioValue } from '../presets';
-import { colors } from '../theme';
+import { colors, mono } from '../theme';
 import { FilmLook, sourceLook } from './FilmLook';
 import { LevelIndicator } from './LevelIndicator';
 import { FilmAdjustments } from '../adjustments';
@@ -121,11 +121,12 @@ export function Viewfinder({
       fadeBadge();
     },
   })).current;
+  const isInstant = preset.hasInstantFrame;
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
     const targetRatio = ratioValue(ratio, frameOrientation);
-    const maxWidth = Math.max(1, bounds.width - 16);
-    const maxHeight = Math.max(1, bounds.height - (landscape ? 16 : 24));
+    const maxWidth = Math.max(1, (bounds.width - 16) * (isInstant ? 0.84 : 1));
+    const maxHeight = Math.max(1, (bounds.height - (landscape ? 16 : 24)) * (isInstant ? 0.76 : 1));
     const targetWidth = Math.min(maxWidth, maxHeight * targetRatio);
     const targetHeight = targetWidth / targetRatio;
     const duration = measured.current ? 280 : 0;
@@ -136,11 +137,15 @@ export function Viewfinder({
     ]);
     animation.start();
     return () => animation.stop();
-  }, [ratio, frameOrientation, bounds, frameWidth, frameHeight, landscape]);
+  }, [ratio, frameOrientation, bounds, frameWidth, frameHeight, landscape, isInstant]);
+
+  const instantSide = Math.round(Math.max(10, Math.min(26, (bounds.width || 300) * 0.064)));
+  const instantBottom = Math.round(Math.max(36, Math.min(72, (bounds.height || 400) * 0.145)));
 
   return <View style={styles.container} onLayout={({ nativeEvent: { layout } }) => setBounds({ width: layout.width, height: layout.height })}>
     <View style={[styles.frameStage, landscape && styles.landscapeFrameStage]}>
-      <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${effectiveRatioLabel(ratio, frameOrientation)}`} style={[styles.frame, { width: frameWidth, height: frameHeight }]} onTouchEnd={(event) => {
+      <View style={isInstant ? [styles.instantPaper, { paddingTop: instantSide, paddingHorizontal: instantSide, paddingBottom: instantBottom }] : undefined}>
+        <Animated.View testID="viewfinder-frame" accessibilityLabel={`Viewfinder ${effectiveRatioLabel(ratio, frameOrientation)}`} style={[styles.frame, isInstant && styles.instantInnerFrame, { width: frameWidth, height: frameHeight }]} onTouchEnd={(event) => {
         if (event.target !== event.currentTarget) return;
         const now = Date.now();
         if (now - lastSurfaceTap.current < 320) resetFraming();
@@ -153,7 +158,7 @@ export function Viewfinder({
         ] }]}>
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front' && frontMirror} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </Animated.View>
-        {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={dateStamp} framing />}
+        {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={isInstant ? undefined : dateStamp} framing />}
         {levelEnabled && live && !paused && <LevelIndicator />}
         {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} grid={gridVisible} size={frameSize.current} />}
         <Pressable accessibilityRole="button" accessibilityLabel="更多设置" onPress={() => { onAdvancedToggle?.(); }} style={styles.moreButton}>
@@ -186,6 +191,8 @@ export function Viewfinder({
           </Pressable>
         </Animated.View>}
       </Animated.View>
+      {isInstant && !!dateStamp && <Text style={[styles.instantDate, { left: instantSide, bottom: Math.max(8, Math.round((instantBottom - 16) / 2)) }]}>{dateStamp}</Text>}
+      </View>
       {!!quickControl && <QuickSlider label={quickControl === 'temperature' ? '色温' : '曝光'} value={adjustments[quickControl]} onChange={(value) => onAdjustment?.(quickControl, value)} />}
     </View>
   </View>;
@@ -258,6 +265,9 @@ const styles = StyleSheet.create({
   frameStage: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
   landscapeFrameStage: { paddingVertical: 0 },
   frame: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', borderWidth: 1, borderColor: '#ffffff47' },
+  instantPaper: { backgroundColor: '#f5f4ef', borderRadius: 6, position: 'relative' },
+  instantInnerFrame: { borderRadius: 2, borderColor: 'rgba(0,0,0,0.12)' },
+  instantDate: { position: 'absolute', fontFamily: mono, fontSize: 11, color: '#8a877e', letterSpacing: 1 },
   dim: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.58)' },
   brightline: { position: 'absolute', borderWidth: 1.2, borderColor: '#fff', borderRadius: 12, overflow: 'hidden' },
   fullGridBox: { position: 'absolute', overflow: 'hidden' },

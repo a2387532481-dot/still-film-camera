@@ -12,7 +12,8 @@
     "vignetteStrength": 0.36,
     "exposureOffset": 0.1,
     "aspectRatio": "4:3",
-    "supportsDateStamp": true
+    "supportsDateStamp": true,
+    "hasInstantFrame": false
   },
   {
     "id": "fuji-nc",
@@ -27,7 +28,8 @@
     "vignetteStrength": 0.34,
     "exposureOffset": -0.08,
     "aspectRatio": "4:3",
-    "supportsDateStamp": true
+    "supportsDateStamp": true,
+    "hasInstantFrame": false
   },
   {
     "id": "d-classic",
@@ -42,7 +44,8 @@
     "vignetteStrength": 0.28,
     "exposureOffset": 0.05,
     "aspectRatio": "1:1",
-    "supportsDateStamp": true
+    "supportsDateStamp": true,
+    "hasInstantFrame": false
   },
   {
     "id": "ccd-r",
@@ -57,7 +60,8 @@
     "vignetteStrength": 0.15,
     "exposureOffset": 0.08,
     "aspectRatio": "4:3",
-    "supportsDateStamp": false
+    "supportsDateStamp": false,
+    "hasInstantFrame": false
   },
   {
     "id": "135-half",
@@ -72,6 +76,55 @@
     "vignetteStrength": 0.42,
     "exposureOffset": 0.15,
     "aspectRatio": "3:2",
-    "supportsDateStamp": true
+    "supportsDateStamp": true,
+    "hasInstantFrame": false
+  },
+  {
+    "id": "gr3-neg",
+    "name": "GR3 Neg",
+    "subtitle": "理光街拍负片",
+    "lutFileName": "GR3Neg.cube",
+    "lutIntensity": 0.95,
+    "grainIntensity": 0.036,
+    "halationIntensity": 0.06,
+    "lightLeakIntensity": 0,
+    "chromaticAberration": 0.08,
+    "vignetteStrength": 0.24,
+    "exposureOffset": 0,
+    "aspectRatio": "4:3",
+    "supportsDateStamp": true,
+    "hasInstantFrame": false
+  },
+  {
+    "id": "lumix-l",
+    "name": "Lumix L",
+    "subtitle": "松下电影色彩",
+    "lutFileName": "LumixL.cube",
+    "lutIntensity": 0.92,
+    "grainIntensity": 0.018,
+    "halationIntensity": 0.04,
+    "lightLeakIntensity": 0,
+    "chromaticAberration": 0.05,
+    "vignetteStrength": 0.14,
+    "exposureOffset": 0,
+    "aspectRatio": "16:9",
+    "supportsDateStamp": false,
+    "hasInstantFrame": false
+  },
+  {
+    "id": "inst-p",
+    "name": "Inst P",
+    "subtitle": "一次成像相纸",
+    "lutFileName": "InstP.cube",
+    "lutIntensity": 0.96,
+    "grainIntensity": 0.048,
+    "halationIntensity": 0.14,
+    "lightLeakIntensity": 0.04,
+    "chromaticAberration": 0.12,
+    "vignetteStrength": 0.35,
+    "exposureOffset": 0.02,
+    "aspectRatio": "4:3",
+    "supportsDateStamp": true,
+    "hasInstantFrame": true
   }
 ]

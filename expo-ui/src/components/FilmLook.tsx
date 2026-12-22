@@ -15,7 +15,12 @@ const grainDots = Array.from({ length: 192 }, (_, index) => <View key={`grain-${
 
 export function sourceLook(preset: FilmPreset, adjustments: FilmAdjustments): ViewStyle {
   const brightness = 2 ** adjustments.exposureOffset;
-  const contrast = preset.id === 'fuji-nc' ? 1 + 0.16 * adjustments.lutIntensity : preset.id === 'd-classic' ? 1 - 0.10 * adjustments.lutIntensity : preset.id === 'ccd-r' ? 1 + 0.08 * adjustments.lutIntensity : 1;
+  const contrast = preset.id === 'fuji-nc' ? 1 + 0.16 * adjustments.lutIntensity
+    : preset.id === 'gr3-neg' ? 1 + 0.18 * adjustments.lutIntensity
+    : preset.id === 'd-classic' || preset.id === 'inst-p' ? 1 - 0.10 * adjustments.lutIntensity
+    : preset.id === 'ccd-r' ? 1 + 0.08 * adjustments.lutIntensity
+    : preset.id === 'lumix-l' ? 1 - 0.04 * adjustments.lutIntensity
+    : 1;
   // RN Web 0.21 forwards filter as CSS; native accepts the structured form.
   if (Platform.OS === 'web') return { filter: `brightness(${brightness}) contrast(${contrast})` };
   return { filter: [
