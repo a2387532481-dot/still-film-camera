@@ -32,7 +32,7 @@ export const ratioValue = (ratio: AspectRatio, orientation: FrameOrientation) =>
 
 export const clampFraming = (framing: FramingState): FramingState => {
   const zoom = Number.isFinite(framing.zoom) ? Math.min(5, Math.max(1, framing.zoom)) : 1;
-  const limit = (zoom - 1) / 2;
+  const limit = (zoom - 1) / (2 * zoom);
   const clamp = (value: number) => Number.isFinite(value) ? Math.min(limit, Math.max(-limit, value)) : 0;
   return { zoom, panX: clamp(framing.panX), panY: clamp(framing.panY) };
 };
@@ -59,8 +59,9 @@ export function framingCropRect(
   const scale = Math.max(1, Math.floor(Math.min(visibleWidth / unitWidth, visibleHeight / unitHeight)));
   const width = Math.min(photoSize.width, unitWidth * scale);
   const height = Math.min(photoSize.height, unitHeight * scale);
-  const centerX = photoSize.width / 2 - safe.panX * baseWidth / safe.zoom;
-  const centerY = photoSize.height / 2 - safe.panY * baseHeight / safe.zoom;
+  // Brightline drag and the saved source window move in the same direction.
+  const centerX = photoSize.width / 2 + safe.panX * baseWidth;
+  const centerY = photoSize.height / 2 + safe.panY * baseHeight;
   const originX = Math.max(0, Math.min(photoSize.width - width, centerX - width / 2));
   const originY = Math.max(0, Math.min(photoSize.height - height, centerY - height / 2));
   return { originX: Math.floor(originX), originY: Math.floor(originY), width, height };

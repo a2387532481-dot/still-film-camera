@@ -1,10 +1,10 @@
 import { Platform } from 'react-native';
 
 export const colors = {
-  background: '#191c19',
-  panel: '#232621',
-  raised: '#30342e',
-  line: '#3d4239',
+  background: '#000000',
+  panel: '#111111',
+  raised: '#1a1a1a',
+  line: '#292929',
   cream: '#eee9db',
   muted: '#959b89',
   amber: '#e8b963',

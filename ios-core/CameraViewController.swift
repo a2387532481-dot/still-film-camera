@@ -28,6 +28,18 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private let flashOverlay = UIView()
     private let toastLabel = UILabel()
     private let zoomBadge = UIButton(type: .system)
+    private let brightlineMask = CAShapeLayer()
+    private let brightlineFrame = CAShapeLayer()
+    private let brightlineGrid = CAShapeLayer()
+    private let gridButton = UIButton(type: .system)
+    private let temperaturePill = UIButton(type: .system)
+    private let focalPill = UIButton(type: .system)
+    private let exposurePill = UIButton(type: .system)
+    private let quickSlider = UISlider()
+    private var quickAdjustmentKey: WritableKeyPath<FilmAdjustments, Float>?
+    private let focalLabel = UILabel()
+    private var focalCenterConstraint: NSLayoutConstraint?
+    private var focalTopConstraint: NSLayoutConstraint?
     private let shutterFeedback = UIImpactFeedbackGenerator(style: .medium)
     private let selectionFeedback = UISelectionFeedbackGenerator()
     private var recentImage: UIImage?
@@ -57,11 +69,12 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private var adjustmentPanelTrailingConstraint: NSLayoutConstraint?
     private var adjustmentSliders: [UISlider] = []
     private var adjustmentValues: [UILabel] = []
-    private let adjustmentNames = ["曝光", "强度", "颗粒", "暗角"]
+    private let adjustmentNames = ["曝光", "强度", "颗粒", "暗角", "色温"]
     private let adjustmentKeys: [WritableKeyPath<FilmAdjustments, Float>] = [
-        \.exposureOffset, \.lutIntensity, \.grainIntensity, \.vignetteStrength
+        \.exposureOffset, \.lutIntensity, \.grainIntensity, \.vignetteStrength, \.temperature
     ]
-    private let adjustmentMaximums: [Float] = [1, 1, 0.15, 1]
+    private let adjustmentMinimums: [Float] = [-1, 0, 0, 0, -1]
+    private let adjustmentMaximums: [Float] = [1, 1, 0.15, 1, 1]
     private let captureRatios: [CameraPreset.AspectRatio] = [.fourByThree, .sixteenByNine, .oneByOne]
     private var selectedAspectRatio: CameraPreset.AspectRatio = .fourByThree
     private var frameOrientation: FrameOrientation = .portrait
@@ -69,7 +82,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.098, green: 0.11, blue: 0.098, alpha: 1)
+        view.backgroundColor = .black
         for area in [topBar, viewfinderArea, dockContent, shutterRow] {
             area.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(area)
@@ -81,6 +94,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         configureViewfinder()
         configureToast()
         configureLayout()
+        topBar.isHidden = true
         engine = FilmCameraEngine(mtkView: mtkView)
         engine?.onAspectRatioChange = { [weak self] ratio in
             guard let self else { return }
@@ -145,6 +159,49 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         reticles.frame = mtkView.bounds
         reticles.path = path.cgPath
+        updateBrightlineOverlay()
+    }
+
+    private func updateBrightlineOverlay() {
+        guard let engine, mtkView.bounds.width > 0, mtkView.bounds.height > 0 else { return }
+        let zoom = engine.currentZoomScale
+        focalPill.setTitle("\(Int((26 * zoom).rounded()))", for: .normal)
+        let bounds = mtkView.bounds.insetBy(dx: 1, dy: 1)
+        let params = engine.params
+        let pan = engine.currentPanOffset
+        let dx = CGFloat(pan.x / max(params.aspectScale.x, 0.001)) * bounds.width
+        let dy = CGFloat(pan.y / max(params.aspectScale.y, 0.001)) * bounds.height
+        let rectWidth = bounds.width / CGFloat(zoom)
+        let rectHeight = bounds.height / CGFloat(zoom)
+        let rawX = bounds.midX - rectWidth / 2 + dx
+        let rawY = bounds.midY - rectHeight / 2 + dy
+        let clampedX = min(max(rawX, bounds.minX), bounds.maxX - rectWidth)
+        let clampedY = min(max(rawY, bounds.minY), bounds.maxY - rectHeight)
+        let rect = CGRect(x: clampedX, y: clampedY, width: rectWidth, height: rectHeight)
+        let activeZoom = zoom > 1.01
+        let maskPath = UIBezierPath(rect: bounds)
+        maskPath.append(UIBezierPath(roundedRect: rect, cornerRadius: 12))
+        brightlineMask.frame = mtkView.bounds
+        brightlineMask.path = maskPath.cgPath
+        brightlineMask.isHidden = !activeZoom
+        brightlineFrame.frame = mtkView.bounds
+        brightlineFrame.path = UIBezierPath(roundedRect: rect, cornerRadius: 12).cgPath
+        brightlineFrame.isHidden = !activeZoom
+        let gridRect = activeZoom ? rect : bounds
+        let gridPath = UIBezierPath()
+        for fraction in [CGFloat(1.0 / 3.0), CGFloat(2.0 / 3.0)] {
+            gridPath.move(to: CGPoint(x: gridRect.minX + gridRect.width * fraction, y: gridRect.minY))
+            gridPath.addLine(to: CGPoint(x: gridRect.minX + gridRect.width * fraction, y: gridRect.maxY))
+            gridPath.move(to: CGPoint(x: gridRect.minX, y: gridRect.minY + gridRect.height * fraction))
+            gridPath.addLine(to: CGPoint(x: gridRect.maxX, y: gridRect.minY + gridRect.height * fraction))
+        }
+        brightlineGrid.frame = mtkView.bounds
+        brightlineGrid.path = gridPath.cgPath
+        brightlineGrid.isHidden = !gridButton.isSelected
+        focalLabel.text = "\(Int((26 * zoom).rounded()))mm"
+        focalLabel.isHidden = !activeZoom
+        focalCenterConstraint?.constant = rect.midX - mtkView.bounds.midX
+        focalTopConstraint?.constant = max(8, rect.minY - 24)
     }
 
     private var currentInterfaceOrientation: UIInterfaceOrientation {
@@ -159,7 +216,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         portraitLayoutConstraints = [
             topBar.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             topBar.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            viewfinderArea.topAnchor.constraint(equalTo: topBar.bottomAnchor, constant: 12),
+            viewfinderArea.topAnchor.constraint(equalTo: safe.topAnchor, constant: 2),
             viewfinderArea.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
             viewfinderArea.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
             viewfinderArea.bottomAnchor.constraint(equalTo: dockContent.topAnchor, constant: -16),
@@ -183,7 +240,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         ]
         NSLayoutConstraint.activate([
             topBar.topAnchor.constraint(equalTo: safe.topAnchor),
-            topBar.heightAnchor.constraint(equalToConstant: 54),
+            topBar.heightAnchor.constraint(equalToConstant: 0),
             dockContent.bottomAnchor.constraint(equalTo: shutterRow.topAnchor, constant: -12),
             shutterRow.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
             shutterRow.heightAnchor.constraint(equalToConstant: 80)
@@ -196,7 +253,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         NSLayoutConstraint.activate(isLandscapeLayout ? landscapeLayoutConstraints : portraitLayoutConstraints)
         shutterSizeConstraint?.constant = isLandscapeLayout ? 58 : 76
         shutterButton.layer.cornerRadius = isLandscapeLayout ? 29 : 38
-        let panelHeight: CGFloat = isLandscapeLayout ? 136 : 148
+        let panelHeight: CGFloat = isLandscapeLayout ? 172 : 178
         adjustmentPanelHeightConstraint?.constant = panelHeight
         adjustmentRowHeightConstraints.forEach { $0.constant = isLandscapeLayout ? 27 : 30 }
         dockHeightConstraint?.constant = adjustButton.isSelected ? panelHeight : 48
@@ -241,17 +298,21 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         toolStrip.translatesAutoresizingMaskIntoConstraints = false
         toolStrip.axis = .horizontal
         toolStrip.distribution = .fillEqually
-        toolStrip.backgroundColor = UIColor(white: 0.14, alpha: 1)
-        toolStrip.layer.cornerRadius = 24
+        toolStrip.backgroundColor = .clear
         dockContent.addSubview(toolStrip)
-        for (button, action) in [(ratioButton, #selector(didTapRatio)), (rotateButton, #selector(didTapRotate)), (flashButton, #selector(didTapFlash))] {
+        for (button, action) in [(ratioButton, #selector(didTapRatio)), (rotateButton, #selector(didTapRotate)), (dateButton, #selector(didTapDate)), (flashButton, #selector(didTapFlash)), (flipButton, #selector(didTapFlip))] {
             button.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
             button.setTitleColor(.white, for: .normal)
             button.setTitleColor(.darkGray, for: .disabled)
             button.addTarget(self, action: action, for: .touchUpInside)
+            button.tintColor = .white
             toolStrip.addArrangedSubview(button)
         }
+        ratioButton.setImage(UIImage(systemName: "aspectratio"), for: .normal)
         rotateButton.setTitle("90°", for: .normal)
+        dateButton.setImage(UIImage(systemName: "calendar"), for: .normal)
+        flashButton.setImage(UIImage(systemName: "bolt"), for: .normal)
+        flipButton.setImage(UIImage(systemName: "camera.rotate"), for: .normal)
         rotateButton.accessibilityLabel = "90度旋转画幅方向"
         ratioButton.accessibilityHint = "切换 3:4、9:16 和 1:1 画幅，旋转可切换横向画幅"
         refreshFlash()
@@ -311,14 +372,82 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
     private func configureViewfinder() {
         mtkView.translatesAutoresizingMaskIntoConstraints = false
         mtkView.clipsToBounds = true
-        mtkView.layer.cornerRadius = 4
+        mtkView.layer.cornerRadius = 16
+        mtkView.layer.borderWidth = 1
+        mtkView.layer.borderColor = UIColor.white.withAlphaComponent(0.28).cgColor
         viewfinderArea.addSubview(mtkView)
-        let preferredWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor)
-        preferredWidth.priority = .defaultHigh
         reticles.strokeColor = UIColor.white.withAlphaComponent(0.65).cgColor
         reticles.fillColor = UIColor.clear.cgColor
         reticles.lineWidth = 1
         mtkView.layer.addSublayer(reticles)
+        brightlineMask.fillRule = .evenOdd
+        brightlineMask.fillColor = UIColor.black.withAlphaComponent(0.58).cgColor
+        brightlineMask.isHidden = true
+        mtkView.layer.addSublayer(brightlineMask)
+        brightlineFrame.fillColor = UIColor.clear.cgColor
+        brightlineFrame.strokeColor = UIColor.white.cgColor
+        brightlineFrame.lineWidth = 1.2
+        brightlineFrame.isHidden = true
+        mtkView.layer.addSublayer(brightlineFrame)
+        brightlineGrid.strokeColor = UIColor.white.withAlphaComponent(0.58).cgColor
+        brightlineGrid.fillColor = UIColor.clear.cgColor
+        brightlineGrid.lineWidth = 0.7
+        brightlineGrid.isHidden = true
+        mtkView.layer.addSublayer(brightlineGrid)
+        focalLabel.translatesAutoresizingMaskIntoConstraints = false
+        focalLabel.textColor = .white
+        focalLabel.font = .monospacedSystemFont(ofSize: 12, weight: .semibold)
+        focalLabel.textAlignment = .center
+        focalLabel.isHidden = true
+        mtkView.addSubview(focalLabel)
+        adjustButton.translatesAutoresizingMaskIntoConstraints = false
+        adjustButton.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+        adjustButton.tintColor = UIColor.white.withAlphaComponent(0.75)
+        adjustButton.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        adjustButton.layer.cornerRadius = 17
+        adjustButton.accessibilityLabel = "更多设置"
+        adjustButton.addTarget(self, action: #selector(didTapAdjust), for: .touchUpInside)
+        mtkView.addSubview(adjustButton)
+        gridButton.translatesAutoresizingMaskIntoConstraints = false
+        gridButton.setImage(UIImage(systemName: "grid"), for: .normal)
+        gridButton.tintColor = .white
+        gridButton.backgroundColor = UIColor.black.withAlphaComponent(0.38)
+        gridButton.layer.cornerRadius = 15
+        gridButton.accessibilityLabel = "网格"
+        gridButton.addTarget(self, action: #selector(didTapGrid), for: .touchUpInside)
+        mtkView.addSubview(gridButton)
+        let brightlineControls = UIStackView(arrangedSubviews: [temperaturePill, focalPill, exposurePill])
+        brightlineControls.translatesAutoresizingMaskIntoConstraints = false
+        brightlineControls.axis = .horizontal
+        brightlineControls.spacing = 6
+        for (button, symbol, title, action) in [
+            (temperaturePill, "thermometer.medium", "", #selector(didTapTemperature)),
+            (focalPill, nil as String?, "26", #selector(didTapFocal)),
+            (exposurePill, "sun.max", " 0", #selector(didTapExposure))
+        ] {
+            if let symbol {
+                button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
+            }
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .semibold)
+            button.setTitleColor(.white, for: .normal)
+            button.tintColor = .white
+            button.backgroundColor = UIColor.black.withAlphaComponent(0.58)
+            button.layer.cornerRadius = 15
+            button.contentEdgeInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
+            button.addTarget(self, action: action, for: .touchUpInside)
+        }
+        temperaturePill.accessibilityLabel = "色温"
+        focalPill.accessibilityLabel = "焦段"
+        exposurePill.accessibilityLabel = "曝光"
+        mtkView.addSubview(brightlineControls)
+        quickSlider.translatesAutoresizingMaskIntoConstraints = false
+        quickSlider.minimumValue = -1
+        quickSlider.maximumValue = 1
+        quickSlider.minimumTrackTintColor = .systemYellow
+        quickSlider.isHidden = true
+        quickSlider.addTarget(self, action: #selector(didChangeQuickAdjustment(_:)), for: .valueChanged)
+        mtkView.addSubview(quickSlider)
         dateLabel.translatesAutoresizingMaskIntoConstraints = false
         dateLabel.textColor = .systemOrange
         dateLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
@@ -341,20 +470,43 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         zoomBadge.accessibilityLabel = "构图倍率，轻点重置"
         zoomBadge.addTarget(self, action: #selector(didTapZoomBadge), for: .touchUpInside)
         mtkView.addSubview(zoomBadge)
+        let preferredWidth = mtkView.widthAnchor.constraint(equalTo: viewfinderArea.widthAnchor)
+        preferredWidth.priority = .defaultHigh
+        let preferredHeight = mtkView.heightAnchor.constraint(equalTo: viewfinderArea.heightAnchor)
+        preferredHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             mtkView.centerXAnchor.constraint(equalTo: viewfinderArea.centerXAnchor),
             mtkView.centerYAnchor.constraint(equalTo: viewfinderArea.centerYAnchor),
             mtkView.widthAnchor.constraint(lessThanOrEqualTo: viewfinderArea.widthAnchor),
-            mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor), preferredWidth,
+            mtkView.heightAnchor.constraint(lessThanOrEqualTo: viewfinderArea.heightAnchor),
+            preferredWidth,
+            preferredHeight,
             dateLabel.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor, constant: -14),
-            dateLabel.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -14),
+            dateLabel.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -48),
+            adjustButton.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 8),
+            adjustButton.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor, constant: -8),
+            adjustButton.widthAnchor.constraint(equalToConstant: 34),
+            adjustButton.heightAnchor.constraint(equalToConstant: 34),
+            gridButton.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor, constant: 8),
+            gridButton.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -8),
+            gridButton.widthAnchor.constraint(equalToConstant: 30),
+            gridButton.heightAnchor.constraint(equalToConstant: 30),
+            brightlineControls.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor),
+            brightlineControls.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor, constant: -8),
+            quickSlider.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor, constant: 48),
+            quickSlider.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor, constant: -48),
+            quickSlider.bottomAnchor.constraint(equalTo: brightlineControls.topAnchor, constant: -6),
             flashOverlay.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor),
             flashOverlay.trailingAnchor.constraint(equalTo: mtkView.trailingAnchor),
             flashOverlay.topAnchor.constraint(equalTo: mtkView.topAnchor),
-            flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor)
-            ,zoomBadge.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor)
-            ,zoomBadge.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 12)
+            flashOverlay.bottomAnchor.constraint(equalTo: mtkView.bottomAnchor),
+            zoomBadge.leadingAnchor.constraint(equalTo: mtkView.leadingAnchor, constant: 10),
+            zoomBadge.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 10)
         ])
+        focalCenterConstraint = focalLabel.centerXAnchor.constraint(equalTo: mtkView.centerXAnchor)
+        focalTopConstraint = focalLabel.topAnchor.constraint(equalTo: mtkView.topAnchor, constant: 10)
+        focalCenterConstraint?.isActive = true
+        focalTopConstraint?.isActive = true
     }
 
     private func configureFramingGestures() {
@@ -381,6 +533,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         if recognizer.state == .began { pinchStartZoom = engine.currentZoomScale }
         if recognizer.state == .began || recognizer.state == .changed {
             let result = engine.updateFraming(zoomScale: pinchStartZoom * Float(recognizer.scale), panDeltaInView: .zero)
+            updateBrightlineOverlay()
             showFramingBadge(result.zoomScale)
         } else if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed {
             scheduleFramingBadgeFade()
@@ -400,11 +553,56 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
             panDeltaInView: SIMD2<Float>(Float(translation.x / size.width), Float(translation.y / size.height))
         )
         if recognizer.state == .began || recognizer.state == .changed { showFramingBadge(result.zoomScale) }
+        updateBrightlineOverlay()
         if recognizer.state == .ended || recognizer.state == .cancelled || recognizer.state == .failed { scheduleFramingBadgeFade() }
     }
 
     @objc private func didDoubleTapViewfinder() {
         resetFramingWithFeedback()
+    }
+
+    @objc private func didTapGrid() {
+        gridButton.isSelected.toggle()
+        gridButton.tintColor = gridButton.isSelected ? .systemYellow : .white
+        updateBrightlineOverlay()
+    }
+
+    @objc private func didTapFocal() {
+        guard let engine else { return }
+        let focalSteps: [Float] = [1, 35 / 26, 50 / 26, 75 / 26]
+        let current = engine.currentZoomScale
+        let next = focalSteps.first(where: { $0 > current + 0.04 }) ?? focalSteps[0]
+        let result = engine.setFraming(zoomScale: next, panOffset: .zero)
+        focalPill.setTitle("\(Int((26 * result.zoomScale).rounded()))", for: .normal)
+        updateBrightlineOverlay()
+    }
+
+    @objc private func didTapTemperature() {
+        showQuickAdjustment(\.temperature)
+    }
+
+    @objc private func didTapExposure() {
+        showQuickAdjustment(\.exposureOffset)
+    }
+
+    private func showQuickAdjustment(_ key: WritableKeyPath<FilmAdjustments, Float>) {
+        guard let engine else { return }
+        if quickAdjustmentKey == key, !quickSlider.isHidden {
+            quickSlider.isHidden = true
+            quickAdjustmentKey = nil
+            return
+        }
+        quickAdjustmentKey = key
+        quickSlider.value = engine.adjustments(for: presets[selectedPresetIndex])[keyPath: key]
+        quickSlider.isHidden = false
+    }
+
+    @objc private func didChangeQuickAdjustment(_ sender: UISlider) {
+        guard let engine, let key = quickAdjustmentKey else { return }
+        var values = engine.adjustments(for: presets[selectedPresetIndex])
+        values[keyPath: key] = sender.value
+        engine.updateAdjustments(values, for: presets[selectedPresetIndex])
+        refreshAdjustmentPanel()
     }
 
     @objc private func didTapZoomBadge() {
@@ -415,6 +613,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         guard let engine else { return }
         selectionFeedback.selectionChanged()
         _ = engine.resetFraming()
+        updateBrightlineOverlay()
         zoomBadgeWorkItem?.cancel()
         UIView.animate(withDuration: 0.18, animations: { self.zoomBadge.alpha = 0 }) { _ in self.zoomBadge.isHidden = true }
     }
@@ -490,7 +689,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         selectedPresetIndex = index
         let preset = presets[index]
         var configuration = UIButton.Configuration.plain()
-        configuration.image = UIImage(systemName: "camera")
+        configuration.image = retroCameraGlyph(for: index)
         configuration.imagePlacement = .top
         configuration.imagePadding = 6
         configuration.contentInsets = .zero
@@ -506,6 +705,39 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         engine?.apply(preset: preset)
         refreshAdjustmentPanel()
         refreshDate()
+    }
+
+    private func retroCameraGlyph(for index: Int) -> UIImage {
+        let finishes: [(UIColor, UIColor)] = [
+            (UIColor(red: 0.20, green: 0.21, blue: 0.22, alpha: 1), UIColor(white: 0.76, alpha: 1)),
+            (UIColor(white: 0.72, alpha: 1), UIColor(white: 0.91, alpha: 1)),
+            (UIColor(red: 0.48, green: 0.34, blue: 0.24, alpha: 1), UIColor(red: 0.76, green: 0.58, blue: 0.37, alpha: 1)),
+            (UIColor(red: 0.43, green: 0.47, blue: 0.49, alpha: 1), UIColor(white: 0.84, alpha: 1)),
+            (UIColor(red: 0.39, green: 0.41, blue: 0.29, alpha: 1), UIColor(red: 0.65, green: 0.67, blue: 0.50, alpha: 1))
+        ]
+        let (leather, metal) = finishes[min(max(index, 0), finishes.count - 1)]
+        return UIGraphicsImageRenderer(size: CGSize(width: 54, height: 36)).image { context in
+            let body = UIBezierPath(roundedRect: CGRect(x: 2, y: 8, width: 50, height: 26), cornerRadius: 5)
+            leather.setFill(); body.fill()
+            metal.setStroke(); body.lineWidth = 1.2; body.stroke()
+            let top = UIBezierPath(roundedRect: CGRect(x: 7, y: 3, width: 37, height: 8), cornerRadius: 2)
+            metal.setFill(); top.fill()
+            let hump = UIBezierPath(roundedRect: CGRect(x: 17, y: 5, width: 17, height: 8), cornerRadius: 3)
+            leather.setFill(); hump.fill(); metal.setStroke(); hump.stroke()
+            UIColor(red: 0.10, green: 0.15, blue: 0.18, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 7, y: 15, width: 9, height: 6), cornerRadius: 1).fill()
+            UIColor(white: 0.78, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 40, y: 15, width: 5, height: 4), cornerRadius: 1).fill()
+            UIColor(white: 0.72, alpha: 1).setStroke()
+            UIBezierPath(ovalIn: CGRect(x: 19, y: 12, width: 21, height: 21)).stroke()
+            UIColor(white: 0.10, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 21, y: 14, width: 17, height: 17)).fill()
+            UIColor(red: 0.16, green: 0.32, blue: 0.38, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 24, y: 17, width: 11, height: 11)).fill()
+            UIColor(red: 0.88, green: 0.25, blue: 0.19, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 45, y: 12, width: 3, height: 3)).fill()
+            context.cgContext.setBlendMode(.screen)
+        }
     }
 
     @objc private func didTapDate() {
@@ -605,7 +837,6 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         ratioButton.accessibilityLabel = "画幅比例 \(label)"
         rotateButton.isEnabled = engine != nil && ratio != .oneByOne
         rotateButton.alpha = rotateButton.isEnabled ? 1 : 0.3
-        // Constraint multipliers are immutable; replace the previous ratio constraint.
         viewfinderAspectConstraint?.isActive = false
         viewfinderAspectIsLandscape = landscapeFrame
         let constraint = mtkView.widthAnchor.constraint(
@@ -617,9 +848,11 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         if animated {
             UIView.animate(withDuration: 0.28, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]) {
                 self.view.layoutIfNeeded()
+                self.updateBrightlineOverlay()
             }
         } else {
             view.layoutIfNeeded()
+            updateBrightlineOverlay()
         }
     }
 
@@ -660,7 +893,7 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
             label.widthAnchor.constraint(equalToConstant: 34).isActive = true
             let slider = UISlider()
             slider.tag = index
-            slider.minimumValue = index == 0 ? -1 : 0
+            slider.minimumValue = adjustmentMinimums[index]
             slider.maximumValue = adjustmentMaximums[index]
             slider.isContinuous = true
             slider.minimumTrackTintColor = .systemYellow
@@ -707,11 +940,15 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate 
         for index in adjustmentSliders.indices {
             let value = adjustments[keyPath: adjustmentKeys[index]]
             adjustmentSliders[index].value = value
-            let text = index == 0 ? String(format: "%+.2f", value)
+            let text = index == 0 || index == 4 ? String(format: "%+.2f", value)
                 : String(format: "%.0f%%", value / adjustmentMaximums[index] * 100)
             adjustmentValues[index].text = text
             adjustmentSliders[index].accessibilityValue = text
         }
+        let expText = abs(adjustments.exposureOffset) < 0.05 ? " 0" : String(format: " %+.1f", adjustments.exposureOffset)
+        exposurePill.setTitle(expText, for: .normal)
+        temperaturePill.tintColor = abs(adjustments.temperature) > 0.05 ? .systemYellow : .white
+        exposurePill.tintColor = abs(adjustments.exposureOffset) > 0.05 ? .systemYellow : .white
     }
 
     @objc private func didChangeAdjustment(_ sender: UISlider) {

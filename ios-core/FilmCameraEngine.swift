@@ -24,7 +24,7 @@ struct FilmParams {
     var aspectScale: SIMD2<Float> = SIMD2<Float>(1.0, 1.0) // offset 32
     var panOffset: SIMD2<Float> = .zero      // offset 40
     var zoomScale: Float = 1.0               // offset 48
-    var _padding: Float = 0.0                // offset 52
+    var temperature: Float = 0.0             // offset 52
 
     static var hasExpectedLayout: Bool {
         MemoryLayout<Self>.size == 56
@@ -41,7 +41,7 @@ struct FilmParams {
             && MemoryLayout<Self>.offset(of: \.aspectScale) == 32
             && MemoryLayout<Self>.offset(of: \.panOffset) == 40
             && MemoryLayout<Self>.offset(of: \.zoomScale) == 48
-            && MemoryLayout<Self>.offset(of: \._padding) == 52
+            && MemoryLayout<Self>.offset(of: \.temperature) == 52
     }
 }
 
@@ -51,12 +51,14 @@ struct FilmAdjustments: Equatable {
     var lutIntensity: Float
     var grainIntensity: Float
     var vignetteStrength: Float
+    var temperature: Float = 0.0
 
     init(preset: CameraPreset) {
         exposureOffset = preset.exposureOffset
         lutIntensity = preset.lutIntensity
         grainIntensity = preset.grainIntensity
         vignetteStrength = preset.vignetteStrength
+        temperature = 0.0
     }
 
     var clamped: FilmAdjustments {
@@ -65,6 +67,7 @@ struct FilmAdjustments: Equatable {
         result.lutIntensity = lutIntensity.isFinite ? min(max(lutIntensity, 0), 1) : 0
         result.grainIntensity = grainIntensity.isFinite ? min(max(grainIntensity, 0), 0.15) : 0
         result.vignetteStrength = vignetteStrength.isFinite ? min(max(vignetteStrength, 0), 1) : 0
+        result.temperature = temperature.isFinite ? min(max(temperature, -1), 1) : 0
         return result
     }
 
@@ -74,6 +77,7 @@ struct FilmAdjustments: Equatable {
         params.lutIntensity = safe.lutIntensity
         params.grainIntensity = safe.grainIntensity
         params.vignetteStrength = safe.vignetteStrength
+        params.temperature = safe.temperature
     }
 }
 
@@ -199,16 +203,21 @@ final class FilmCameraEngine: NSObject {
         return framingZoomScale
     }
 
+    var currentPanOffset: SIMD2<Float> {
+        textureLock.lock()
+        defer { textureLock.unlock() }
+        return framingPanOffset
+    }
+
     /// Atomically apply a zoom and a normalized view-space pan delta. A right/down
-    /// finger drag moves the source window left/up, hence the negative delta.
+    /// Brightline drag direction matches source-window direction: right/down is positive.
     @discardableResult
     func updateFraming(zoomScale: Float, panDeltaInView: SIMD2<Float>) -> (zoomScale: Float, panOffset: SIMD2<Float>) {
         textureLock.lock()
         let zoom = Self.clampedZoom(zoomScale)
         let baseScale = currentBaseAspectScaleLocked()
-        let effectiveScale = baseScale / zoom
         framingZoomScale = zoom
-        framingPanOffset -= panDeltaInView * effectiveScale
+        framingPanOffset += panDeltaInView * baseScale
         framingPanOffset = Self.clampPan(framingPanOffset, baseScale: baseScale, zoomScale: zoom)
         storedParams.zoomScale = zoom
         storedParams.panOffset = framingPanOffset
@@ -229,14 +238,28 @@ final class FilmCameraEngine: NSObject {
         return result
     }
 
+    /// Atomically set a normalized source-window offset, clamped to avoid black edges.
+    @discardableResult
+    func setFraming(zoomScale: Float, panOffset: SIMD2<Float>) -> (zoomScale: Float, panOffset: SIMD2<Float>) {
+        textureLock.lock()
+        let zoom = Self.clampedZoom(zoomScale)
+        let baseScale = currentBaseAspectScaleLocked()
+        framingZoomScale = zoom
+        framingPanOffset = Self.clampPan(panOffset, baseScale: baseScale, zoomScale: zoom)
+        storedParams.zoomScale = zoom
+        storedParams.panOffset = framingPanOffset
+        let result = (zoom, framingPanOffset)
+        textureLock.unlock()
+        return result
+    }
+
     private static func clampedZoom(_ value: Float) -> Float {
         value.isFinite ? min(max(value, 1.0), 5.0) : 1.0
     }
 
     private static func clampPan(_ panOffset: SIMD2<Float>, baseScale: SIMD2<Float>, zoomScale: Float) -> SIMD2<Float> {
         let zoom = clampedZoom(zoomScale)
-        let effectiveScale = baseScale / zoom
-        let maxPan = simd_max(SIMD2<Float>(repeating: 0), (SIMD2<Float>(repeating: 1) - effectiveScale) * 0.5)
+        let maxPan = simd_max(SIMD2<Float>(repeating: 0), baseScale * (1.0 - 1.0 / zoom) * 0.5)
         return simd_clamp(panOffset, -maxPan, maxPan)
     }
 
@@ -448,9 +471,15 @@ final class FilmCameraEngine: NSObject {
             DispatchQueue.main.async { completion(nil) }
             return
         }
-        applyFramingClampLocked(baseScale: storedParams.aspectScale)
+        let captureBaseScale = currentCameraTexture.map { texture in
+            Self.aspectScale(sourceWidth: texture.width, sourceHeight: texture.height,
+                             outputAspect: Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape))
+        } ?? storedParams.aspectScale
+        applyFramingClampLocked(baseScale: captureBaseScale)
+        var captureParams = storedParams
+        captureParams.aspectScale = captureBaseScale
         photoCaptureState = PhotoCaptureState(
-            uniqueID: settings.uniqueID, params: storedParams, lutTexture: currentLUTTexture,
+            uniqueID: settings.uniqueID, params: captureParams, lutTexture: currentLUTTexture,
             outputAspect: Double(Self.outputAspect(currentAspectRatio, landscape: frameOrientation == .landscape)),
             zoomScale: framingZoomScale,
             panOffset: framingPanOffset,
@@ -740,8 +769,6 @@ extension FilmCameraEngine: MTKViewDelegate {
         textureLock.lock()
         let cameraTex = currentCameraTexture
         let lutTex = currentLUTTexture
-        let ratio = currentAspectRatio
-        let landscape = frameOrientation == .landscape
         // Use the same selected crop as the photo, independent of drawable resolution.
         guard let cameraTex else {
             textureLock.unlock()
@@ -749,11 +776,13 @@ extension FilmCameraEngine: MTKViewDelegate {
         }
         let baseScale = Self.aspectScale(
             sourceWidth: cameraTex.width, sourceHeight: cameraTex.height,
-            outputAspect: Self.outputAspect(ratio, landscape: landscape)
+            outputAspect: Float(max(view.bounds.width, 1) / max(view.bounds.height, 1))
         )
-        storedParams.aspectScale = baseScale
-        applyFramingClampLocked(baseScale: baseScale)
         var frameParams = storedParams
+        frameParams.aspectScale = baseScale
+        // Rangefinder preview always shows the unzoomed wide-angle field of view.
+        frameParams.zoomScale = 1.0
+        frameParams.panOffset = .zero
         textureLock.unlock()
         frameParams.timeSeed = Float(CACurrentMediaTime().truncatingRemainder(dividingBy: 100.0))
 

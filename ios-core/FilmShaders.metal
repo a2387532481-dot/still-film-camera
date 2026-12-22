@@ -20,7 +20,7 @@ struct FilmParams {
     float2 aspectScale;        // offset 32: 用于 Aspect-Fill 裁剪取景框比例
     float2 panOffset;          // offset 40: source UV window translation
     float zoomScale;           // offset 48: 1.0 ~ 5.0
-    float _padding;            // offset 52: explicit ABI padding
+    float temperature;         // offset 52: cool -1.0 ... warm +1.0
 };
 
 static_assert(sizeof(FilmParams) == 56, "FilmParams size must match Swift.");
@@ -95,6 +95,12 @@ fragment float4 filmFragmentShader(VertexOut in [[stage_in]],
     // 1. 曝光微调
     float exposure = exp2(params.exposureOffset);
     color *= exposure;
+    color = clamp(color, 0.0, 1.0);
+
+    // Subtle white-balance shift, applied before the creative LUT.
+    float temp = clamp(params.temperature, -1.0, 1.0);
+    color.r *= 1.0 + temp * 0.14;
+    color.b *= 1.0 - temp * 0.14;
     color = clamp(color, 0.0, 1.0);
 
     // 2. 3D LUT 调色（硬件三线性插值）

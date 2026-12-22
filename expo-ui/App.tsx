@@ -12,7 +12,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { CapturedFrame, FilmPreset, AspectRatio, FrameOrientation, FramingState, clampFraming, formatDateStamp, framingCropRect, presets, ratios } from './src/presets';
 import { colors, mono } from './src/theme';
-import { TopBar } from './src/components/TopBar';
 import { LowerToolStrip, FlashMode } from './src/components/LowerToolStrip';
 import { Viewfinder } from './src/components/Viewfinder';
 import { CameraPickerModal } from './src/components/CameraPickerModal';
@@ -212,19 +211,17 @@ function FilmCamera() {
     setCameraReady(false);
     setPreviewVisible(true);
   };
-  const topBar = <TopBar preset={preset} dateStamp={dateEnabled} disabled={busy} landscape={landscape}
-    adjustmentsVisible={adjustmentsVisible} onAdjust={() => { selectionHaptic(); setAdjustmentsVisible((value) => !value); }}
-    onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
-    onFlip={() => { selectionHaptic(); setCameraReady(false); setFraming({ zoom: 1, panX: 0, panY: 0 }); setFacing((value) => value === 'back' ? 'front' : 'back'); }} />;
   const adjustmentPanel = <AdjustmentPanel landscape={landscape} cameraName={preset.name} values={adjustments} disabled={busy}
     onChange={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
     onReset={() => { selectionHaptic(); setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: defaultAdjustments(preset) })); }} />;
-  const lowerControls = <Animated.View testID="lower-controls" style={[styles.lowerControls, { height: adjustmentProgress.interpolate({ inputRange: [0, 1], outputRange: [48, landscape ? 136 : 148] }) }]}>
+  const lowerControls = <Animated.View testID="lower-controls" style={[styles.lowerControls, { height: adjustmentProgress.interpolate({ inputRange: [0, 1], outputRange: [50, landscape ? 172 : 178] }) }]}>
     <Animated.View pointerEvents={adjustmentsVisible ? 'none' : 'auto'} accessibilityElementsHidden={adjustmentsVisible} importantForAccessibility={adjustmentsVisible ? 'no-hide-descendants' : 'auto'}
       style={[StyleSheet.absoluteFill, { opacity: adjustmentProgress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [1, 0, 0] }) }]}>
-      <LowerToolStrip ratio={ratio} frameOrientation={frameOrientation} flash={flash} disabled={busy || adjustmentsVisible}
+      <LowerToolStrip ratio={ratio} frameOrientation={frameOrientation} flash={flash} dateEnabled={dateEnabled} disabled={busy || adjustmentsVisible}
         onRatio={() => { selectionHaptic(); setRatio((value) => ratios[(ratios.indexOf(value) + 1) % ratios.length]); setFraming((value) => clampFraming(value)); }}
         onRotate={() => { selectionHaptic(); setFrameOrientation((value) => value === 'portrait' ? 'landscape' : 'portrait'); setFraming((value) => clampFraming(value)); }}
+        onDate={() => { selectionHaptic(); setWantsDate((value) => !value); }}
+        onFlip={() => { selectionHaptic(); setCameraReady(false); setFraming({ zoom: 1, panX: 0, panY: 0 }); setFacing((value) => value === 'back' ? 'front' : 'back'); }}
         onFlash={() => { selectionHaptic(); setFlash((value) => value === 'auto' ? 'on' : value === 'on' ? 'off' : 'auto'); }} />
     </Animated.View>
     {adjustmentsVisible && <Animated.View style={{ opacity: adjustmentProgress }}>{adjustmentPanel}</Animated.View>}
@@ -256,17 +253,17 @@ function FilmCamera() {
     <StatusBar style="light" />
     <View style={[styles.cameraBody, landscape && { maxWidth: '100%', flexDirection: 'row' }]}>
       <View style={styles.viewfinderColumn}>
-        {!landscape && topBar}
         <Viewfinder landscape={landscape} preset={preset} adjustments={adjustments} ratio={ratio} frameOrientation={frameOrientation} dateStamp={dateEnabled ? formatDateStamp(new Date()) : undefined}
           facing={facing} flash={flash} live={live} checkingPermission={checkingPermission} paused={previewVisible || !active} cameraRef={cameraRef} shutterOpacity={shutterOpacity}
           framing={framing} onFramingChange={setFraming} onResetFraming={() => setFraming({ zoom: 1, panX: 0, panY: 0 })}
+          onAdjustment={(key, value) => setAdjustmentsByCamera((current) => ({ ...current, [preset.id]: { ...(current[preset.id] ?? defaultAdjustments(preset)), [key]: value } }))}
+          onAdvancedToggle={() => setAdjustmentsVisible((value) => !value)}
           onReady={() => setCameraReady(true)}
           onError={(error) => { setCameraError(error); setCameraReady(false); showToast('相机暂不可用'); }}
           onPermission={() => { void enableCamera(); }} permissionMessage={permissionMessage} permissionLabel={permissionLabel} busy={busy || requesting} />
       </View>
       {landscape
         ? <View style={[styles.landscapeRail, { width: railWidth }]}>
-          {topBar}
           <View style={styles.landscapeRailMiddle}>{lowerControls}</View>
           {shutterRow}
         </View>

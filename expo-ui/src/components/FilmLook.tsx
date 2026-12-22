@@ -30,6 +30,7 @@ export function FilmLook({ preset, adjustments, dateStamp, framing = false }: Pr
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <View testID="film-tint" style={[StyleSheet.absoluteFill, { backgroundColor: look.tint, opacity: look.tintOpacity * adjustments.lutIntensity / Math.max(preset.lutIntensity, 0.01) }]} />
+      <View testID="temperature-tint" style={[StyleSheet.absoluteFill, { backgroundColor: adjustments.temperature >= 0 ? '#ff9b38' : '#4a9fff', opacity: Math.abs(adjustments.temperature) * 0.12 }]} />
       <View testID="film-vignette" style={[styles.vignette, { opacity: adjustments.vignetteStrength }]} />
       <View testID="film-grain" style={[StyleSheet.absoluteFill, { opacity: adjustments.grainIntensity * 2 }]}>
         {grainDots}

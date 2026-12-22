@@ -1,25 +1,25 @@
 {
   "expo": {
-    "name": "Still 胶片相机",
+    "name": "取景",
     "slug": "still-film-camera",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#191c19",
+    "backgroundColor": "#000000",
     "plugins": [
       [
         "expo-camera",
         {
-          "cameraPermission": "允许 Still 使用相机拍摄照片。",
+          "cameraPermission": "允许 取景 使用相机拍摄照片。",
           "recordAudioAndroid": false
         }
       ],
       [
         "expo-media-library",
         {
-          "photosPermission": "允许 Still 访问您的照片。",
-          "savePhotosPermission": "允许 Still 将拍摄的照片保存到相册。",
+          "photosPermission": "允许 取景 访问您的照片。",
+          "savePhotosPermission": "允许 取景 将拍摄的照片保存到相册。",
           "isAccessMediaLocationEnabled": false
         }
       ],
@@ -28,7 +28,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSPhotoLibraryAddUsageDescription": "允许 Still 将拍摄的照片保存到相册。",
+        "NSPhotoLibraryAddUsageDescription": "允许 取景 将拍摄的照片保存到相册。",
         "NSPhotoLibraryUsageDescription": "用于保存拍摄的照片到相册。"
       }
     },
@@ -39,7 +39,7 @@
         "WRITE_EXTERNAL_STORAGE"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#191c19",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
