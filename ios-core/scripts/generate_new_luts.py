@@ -32,41 +32,49 @@ def s_curve(x: float, strength: float, pivot: float = 0.5) -> float:
 
 
 def grade_gr3_neg(r: float, g: float, b: float):
-    """Ricoh GR III Negative Film inspired street look (v2.3 clearer & more transparent):
-    clean airy midtone transparency, crisp cool-white highlights without murky grey veil,
-    grounded deep blacks with restrained cool slate-blue shadows, restrained street saturation.
+    """Ricoh GR III sample-calibrated street look (v2.4.1):
+    quantified from 5 real GR3 sample frames (indoor sunlit portrait, sunset wall,
+    backlit harbor, bright beach sky, street orange barrier + crisp blue sky).
+    Features grounded charcoal-warm blacks (no milky lift), punchy transparent contrast,
+    crisp cyan-tinted clear blue skies, clean airy white clouds, and rich amber-orange
+    warm highlights/wood tones.
     """
     luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
     sat = max(r, g, b) - min(r, g, b)
-    shadows = (1.0 - smoothstep(0.03, 0.36, luma)) * smoothstep(0.0, 0.05, luma)
-    mids = smoothstep(0.16, 0.48, luma) * (1.0 - smoothstep(0.58, 0.90, luma))
-    highs = smoothstep(0.55, 0.96, luma)
+    shadows = (1.0 - smoothstep(0.02, 0.34, luma)) * smoothstep(0.0, 0.04, luma)
+    highs = smoothstep(0.66, 0.96, luma)
+    neutral_high = highs * (1.0 - smoothstep(0.08, 0.30, sat))
 
-    # Airy transparent gamma (slightly brighter clean midtones) + crisp street S-curve.
-    def airy_curve(x: float) -> float:
+    # Punchy GR3 daylight S-curve: deep grounded low-mids (matching sample p50 ~0.15-0.28) + crisp open highlights.
+    def gr_curve(x: float) -> float:
         x = clamp(x)
-        # Keep true deep blacks grounded while lifting upper-mid transparency cleanly.
-        lifted = pow(x, 0.93)
-        return clamp(s_curve(lifted, 0.28, 0.44))
+        deep = pow(x, 1.24)
+        punch = s_curve(deep, 0.36, 0.45)
+        open_hi = punch + 0.055 * smoothstep(0.58, 0.92, x) * (1.0 - smoothstep(0.95, 1.0, x))
+        return clamp(open_hi)
 
-    nr = airy_curve(r)
-    ng = airy_curve(g)
-    nb = airy_curve(b)
+    nr = gr_curve(r)
+    ng = gr_curve(g)
+    nb = gr_curve(b)
 
-    # Clean street desaturation without dull muddy look.
+    # Slightly punchy Positive/Negative hybrid saturation (rich colors, clean neutrals).
     nl = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
-    sat_scale = mix(0.84, 0.78, mids)
+    sat_scale = mix(1.06, 0.92, smoothstep(0.75, 1.0, luma))
     nr = nl + (nr - nl) * sat_scale
     ng = nl + (ng - nl) * sat_scale
     nb = nl + (nb - nl) * sat_scale
 
-    # Cool clean highlights + crisp slate-blue shadows + clean olive-toned greens.
-    green_mask = smoothstep(0.02, 0.28, g - max(r, b)) * smoothstep(0.05, 0.25, sat)
-    blue_mask = smoothstep(0.02, 0.28, b - max(r, g)) * smoothstep(0.05, 0.25, sat)
+    # Selective color separation matching the 5 real GR3 samples:
+    # 1. Crisp cyan-blue skies & sea (sample sky ~[0.32, 0.52, 0.61]).
+    blue_mask = smoothstep(0.03, 0.28, b - r) * smoothstep(0.05, 0.26, sat)
+    # 2. Rich amber-orange wood, sunset light & street barriers without jaundicing bright skin.
+    warm_mask = smoothstep(0.04, 0.30, r - b) * smoothstep(0.05, 0.28, sat) * (1.0 - 0.35 * highs)
+    # 3. Grounded deep street foliage greens.
+    green_mask = smoothstep(0.03, 0.26, g - max(r, b)) * smoothstep(0.05, 0.25, sat)
 
-    nr += -0.026 * shadows - 0.012 * highs + 0.022 * green_mask - 0.026 * blue_mask
-    ng += -0.004 * shadows + 0.008 * highs - 0.016 * green_mask + 0.024 * blue_mask
-    nb += 0.034 * shadows + 0.022 * highs - 0.030 * green_mask + 0.008 * blue_mask
+    nr += 0.014 * shadows - 0.004 * neutral_high - 0.052 * blue_mask + 0.048 * warm_mask + 0.012 * green_mask
+    ng += 0.004 * shadows + 0.006 * neutral_high + 0.030 * blue_mask + 0.010 * warm_mask - 0.040 * green_mask
+    nb += -0.014 * shadows + 0.008 * neutral_high + 0.022 * blue_mask - 0.044 * warm_mask - 0.024 * green_mask
 
     return (clamp(nr), clamp(ng), clamp(nb))
 
@@ -82,12 +90,12 @@ def grade_lumix_l(r: float, g: float, b: float):
     mids = smoothstep(0.14, 0.46, luma) * (1.0 - smoothstep(0.56, 0.88, luma))
     highs = smoothstep(0.52, 0.96, luma)
 
-    # Rich cinematic tone curve with deep velvety shadow anchor and gentle warm shoulder.
+    # Luminous cinematic tone curve with open airy shadows and smooth warm shoulder.
     def lumix_curve(x: float) -> float:
         x = clamp(x)
-        rich = s_curve(pow(x, 1.03), 0.24, 0.48)
-        shoulder = rich - 0.038 * smoothstep(0.74, 1.0, rich) * (rich - 0.74) * 2.0
-        return clamp(0.008 + 0.984 * shoulder)
+        rich = s_curve(pow(x, 0.91), 0.18, 0.48)
+        shoulder = rich - 0.036 * smoothstep(0.76, 1.0, rich) * (rich - 0.76) * 2.0
+        return clamp(0.014 + 0.978 * shoulder)
 
     nr = lumix_curve(r)
     ng = lumix_curve(g)

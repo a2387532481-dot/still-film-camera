@@ -74,7 +74,7 @@ export const filmStyles: Record<string, { tint: string; tintOpacity: number; sha
   'd-classic': { tint: '#d8c2b8', tintOpacity: 0.22, shadow: '#c98c84', shadowOpacity: 0.22, highlight: '#f3d8c8', highlightOpacity: 0.10, accent: '#c3b5a1', cardColor: '#39312f' },
   'ccd-r': { tint: '#4aa8e0', tintOpacity: 0.22, shadow: '#2d668c', shadowOpacity: 0.10, highlight: '#dceeff', highlightOpacity: 0.12, accent: '#a9b3b8', cardColor: '#2a353b' },
   '135-half': { tint: '#d45a1c', tintOpacity: 0.28, shadow: '#4a1b12', shadowOpacity: 0.24, highlight: '#edb06a', highlightOpacity: 0.08, accent: '#b4b998', cardColor: '#38372b', leak: '#ff4a18' },
-  'gr3-neg': { tint: '#9dc7df', tintOpacity: 0.08, shadow: '#162838', shadowOpacity: 0.07, highlight: '#f4fbff', highlightOpacity: 0.20, accent: '#4d8ef7', cardColor: '#1f252d' },
+  'gr3-neg': { tint: '#b58d67', tintOpacity: 0.09, shadow: '#1c1612', shadowOpacity: 0.14, highlight: '#f2f9fc', highlightOpacity: 0.18, accent: '#4d8ef7', cardColor: '#1f252d' },
   'lumix-l': { tint: '#e4924c', tintOpacity: 0.18, shadow: '#0c3b48', shadowOpacity: 0.19, highlight: '#fff0cc', highlightOpacity: 0.18, accent: '#e5a468', cardColor: '#2d2621' },
   'inst-p': { tint: '#d9d3a8', tintOpacity: 0.24, shadow: '#263a35', shadowOpacity: 0.20, highlight: '#f7efd9', highlightOpacity: 0.14, accent: '#f5f4ef', cardColor: '#33322c' },
 };

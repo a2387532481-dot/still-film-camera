@@ -77,9 +77,9 @@ struct CameraPreset: Codable, Equatable, Identifiable {
         ),
         CameraPreset(
             id: "gr3-neg", name: "GR3 Neg", subtitle: "理光街拍负片",
-            lutFileName: "GR3Neg.cube", lutIntensity: 0.95, grainIntensity: 0.036,
-            halationIntensity: 0.06, lightLeakIntensity: 0.0, chromaticAberration: 0.08,
-            vignetteStrength: 0.24, exposureOffset: 0.0,
+            lutFileName: "GR3Neg.cube", lutIntensity: 0.96, grainIntensity: 0.018,
+            halationIntensity: 0.10, lightLeakIntensity: 0.0, chromaticAberration: 0.06,
+            vignetteStrength: 0.34, exposureOffset: -0.04,
             aspectRatio: .fourByThree, supportsDateStamp: true, hasInstantFrame: false
         ),
         CameraPreset(
