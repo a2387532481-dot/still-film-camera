@@ -84,9 +84,9 @@ struct CameraPreset: Codable, Equatable, Identifiable {
         ),
         CameraPreset(
             id: "lumix-l", name: "Lumix L", subtitle: "松下电影色彩",
-            lutFileName: "LumixL.cube", lutIntensity: 0.92, grainIntensity: 0.018,
-            halationIntensity: 0.04, lightLeakIntensity: 0.0, chromaticAberration: 0.05,
-            vignetteStrength: 0.14, exposureOffset: 0.0,
+            lutFileName: "LumixL.cube", lutIntensity: 0.95, grainIntensity: 0.014,
+            halationIntensity: 0.12, lightLeakIntensity: 0.0, chromaticAberration: 0.04,
+            vignetteStrength: 0.10, exposureOffset: 0.04,
             aspectRatio: .sixteenByNine, supportsDateStamp: false, hasInstantFrame: false
         ),
         CameraPreset(

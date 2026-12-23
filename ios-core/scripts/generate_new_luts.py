@@ -1,10 +1,11 @@
 """Generate 33^3 3D LUTs for GR3 Neg, Lumix L, and Inst P (red changes fastest).
 
-v2.3 calibration based on real-device feedback:
-- GR3 Neg: Crisp, airy, transparent Ricoh GR III Negative Film look (cleaner highlights,
-  clear lifted micro-clarity midtones, grounded crisp blacks, cool clean neutral-slate tint).
-- Lumix L: Rich, vibrant, cinema-pleasing Panasonic Lumix color science (flattering warm
-  golden skin & sunlight, rich lush foliage greens, deep cinema cyan-blue skies, smooth rolloff).
+v2.4.2 sample-calibrated color science:
+- GR3 Neg (v2.4.1, 5 real Ricoh GR3 samples): Grounded charcoal-warm blacks, punchy street
+  contrast, clear cyan-blue skies, and rich deep amber-orange accents.
+- Lumix L (v2.4.2, 11 real Panasonic Lumix samples): Open airy dynamic range, crisp
+  Osaka-sky cyan-blue separation, luminous glowing orange/yellow/coral-pink sunset tones,
+  clean neutral-cool shadows, fair rosy-natural skin, and fresh emerald foliage.
 - Inst P: Creamy yellow-green vintage instant film with matte lifted blacks and warm skin.
 """
 
@@ -80,42 +81,80 @@ def grade_gr3_neg(r: float, g: float, b: float):
 
 
 def grade_lumix_l(r: float, g: float, b: float):
-    """Panasonic Lumix cinema color science (v2.3 richer & more pleasing color):
-    vibrant yet natural filmic saturation, flattering warm-golden skin & sunlit highlights,
-    deep rich cinema teal-blue skies, lush emerald-natural foliage, velvety smooth highlight rolloff.
+    """Panasonic Lumix 11-sample calibrated cinema color science (v2.4.2):
+    quantified from 11 real Lumix frames (daylight florals/portraits + Sydney golden sunset
+    + Osaka JR crisp blue sky street). Features open airy dynamic range (no heavy dark crush),
+    signature high-clarity cyan-blue skies, luminous glowing orange/yellow & coral-pink
+    sunset separation (clean Teal-and-Orange contrast), crisp clean whites, neutral-cool
+    shadows, fresh natural foliage, and fair rosy-natural skin.
     """
     luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
     sat = max(r, g, b) - min(r, g, b)
-    shadows = (1.0 - smoothstep(0.04, 0.44, luma)) * smoothstep(0.0, 0.07, luma)
-    mids = smoothstep(0.14, 0.46, luma) * (1.0 - smoothstep(0.56, 0.88, luma))
-    highs = smoothstep(0.52, 0.96, luma)
+    shadows = (1.0 - smoothstep(0.03, 0.42, luma)) * smoothstep(0.0, 0.06, luma)
+    mids = smoothstep(0.14, 0.48, luma) * (1.0 - smoothstep(0.58, 0.90, luma))
+    highs = smoothstep(0.60, 0.96, luma)
+    neutral_high = highs * (1.0 - smoothstep(0.08, 0.28, sat))
 
-    # Luminous cinematic tone curve with open airy shadows and smooth warm shoulder.
+    # Open, luminous Lumix cinema tone curve: airy midtones, clean grounded blacks, silky highlight shoulder.
     def lumix_curve(x: float) -> float:
         x = clamp(x)
-        rich = s_curve(pow(x, 0.91), 0.18, 0.48)
-        shoulder = rich - 0.036 * smoothstep(0.76, 1.0, rich) * (rich - 0.76) * 2.0
-        return clamp(0.014 + 0.978 * shoulder)
+        airy = s_curve(pow(x, 0.87), 0.16, 0.46)
+        shoulder = airy - 0.032 * smoothstep(0.76, 1.0, airy) * (airy - 0.76) * 2.0
+        return clamp(0.012 + 0.980 * shoulder)
 
     nr = lumix_curve(r)
     ng = lumix_curve(g)
     nb = lumix_curve(b)
 
-    # Pleasing rich Lumix saturation boost in clean midtones, protected in extreme highlights.
+    # Vibrant yet clean full-frame saturation in midtones, smoothly protected in bright sky/highlights.
     nl = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb
-    sat_boost = mix(1.14, 1.24, mids) * mix(1.0, 0.88, smoothstep(0.78, 1.0, luma))
+    sat_boost = mix(1.12, 1.22, mids) * mix(1.0, 0.90, smoothstep(0.78, 1.0, luma))
     nr = nl + (nr - nl) * sat_boost
-    ng = nl + (ng - nl) * (sat_boost * 0.97)
-    nb = nl + (nb - nl) * (sat_boost * 1.02)
+    ng = nl + (ng - nl) * sat_boost
+    nb = nl + (nb - nl) * (sat_boost * 1.03)
 
-    # Signature Lumix color richness: warm luminous skin/sunlight, rich deep sky, lush clean greens.
-    skin_mask = smoothstep(0.03, 0.28, r - b) * smoothstep(-0.04, 0.24, r - g) * smoothstep(0.04, 0.28, sat)
-    green_mask = smoothstep(0.03, 0.26, g - max(r, b)) * smoothstep(0.05, 0.28, sat)
-    sky_mask = smoothstep(0.03, 0.28, b - r) * smoothstep(0.06, 0.28, sat)
+    # Selective color separation calibrated to the 11 Panasonic Lumix samples:
+    # 1. Signature luminous Osaka cyan-blue sky (suppress R, lift G & clean B, avoid purple cast).
+    sky_mask = smoothstep(0.02, 0.26, b - r) * smoothstep(0.05, 0.26, sat)
+    # 2. Glowing vivid orange/yellow (sunflowers, Hanshin signs, sunlit buildings, tactile paving).
+    orange_mask = (
+        smoothstep(0.04, 0.30, r - b)
+        * smoothstep(0.02, 0.28, g - b)
+        * smoothstep(0.05, 0.28, sat)
+    )
+    # 3. Sunset coral-pink & rosy skin highlights (red-dominant with gentle blue presence).
+    coral_mask = (
+        smoothstep(0.04, 0.28, r - g)
+        * (1.0 - smoothstep(0.18, 0.48, g - b))
+        * smoothstep(0.04, 0.26, sat)
+    )
+    # 4. Fresh clean emerald foliage greens.
+    green_mask = smoothstep(0.03, 0.26, g - max(r, b)) * smoothstep(0.05, 0.26, sat)
 
-    nr += -0.012 * shadows + 0.032 * highs + 0.042 * skin_mask - 0.018 * green_mask - 0.022 * sky_mask
-    ng += 0.006 * shadows + 0.018 * highs + 0.014 * skin_mask + 0.026 * green_mask + 0.014 * sky_mask
-    nb += 0.022 * shadows - 0.026 * highs - 0.032 * skin_mask - 0.014 * green_mask + 0.028 * sky_mask
+    nr += (
+        -0.014 * shadows
+        - 0.002 * neutral_high
+        - 0.068 * sky_mask
+        + 0.052 * orange_mask
+        + 0.024 * coral_mask
+        - 0.024 * green_mask
+    )
+    ng += (
+        0.004 * shadows
+        + 0.004 * neutral_high
+        + 0.044 * sky_mask
+        + 0.022 * orange_mask
+        - 0.008 * coral_mask
+        + 0.032 * green_mask
+    )
+    nb += (
+        0.018 * shadows
+        + 0.006 * neutral_high
+        + 0.040 * sky_mask
+        - 0.046 * orange_mask
+        + 0.012 * coral_mask
+        - 0.010 * green_mask
+    )
 
     return (clamp(nr), clamp(ng), clamp(nb))
 
