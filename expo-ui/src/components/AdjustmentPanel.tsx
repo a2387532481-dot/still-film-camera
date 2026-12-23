@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { adjustmentControls, FilmAdjustments, formatAdjustment } from '../adjustments';
 import { colors, mono } from '../theme';
 
@@ -11,8 +11,8 @@ type Props = {
   onChange: (key: keyof FilmAdjustments, value: number) => void;
   onReset: () => void;
   landscape?: boolean;
-  settings: { frontMirror: boolean; levelEnabled: boolean; locationEnabled: boolean };
-  onToggleSetting: (key: 'frontMirror' | 'levelEnabled' | 'locationEnabled', value: boolean) => void;
+  settings: { frontMirror: boolean; levelEnabled: boolean; locationEnabled: boolean; autoPresetRatio: boolean };
+  onToggleSetting: (key: 'frontMirror' | 'levelEnabled' | 'locationEnabled' | 'autoPresetRatio', value: boolean) => void;
 };
 
 export function AdjustmentPanel({ cameraName, values, disabled, onChange, onReset, landscape = false, settings, onToggleSetting }: Props) {
@@ -30,11 +30,12 @@ export function AdjustmentPanel({ cameraName, values, disabled, onChange, onRese
       </Pressable>
     </View>
     {adjustmentControls.map((control) => <AdjustmentSlider key={control.key} control={control} value={values[control.key]} disabled={disabled} landscape={landscape} onChange={(value) => onChange(control.key, value)} />)}
-    </> : <View style={styles.settingsList}>
+    </> : <ScrollView style={styles.settingsScroll} contentContainerStyle={styles.settingsList} showsVerticalScrollIndicator={false}>
       <SettingRow title="前置镜像" hint="自拍画面与成片保持镜像" value={settings.frontMirror} onChange={(value) => onToggleSetting('frontMirror', value)} />
       <SettingRow title="水平仪" hint="取景器中央显示水平参考线" value={settings.levelEnabled} onChange={(value) => onToggleSetting('levelEnabled', value)} />
       <SettingRow title="位置信息" hint="拍照保存时记录拍摄地点" value={settings.locationEnabled} onChange={(value) => onToggleSetting('locationEnabled', value)} />
-    </View>}
+      <SettingRow title="跟随相机画幅" hint="切换相机时自动匹配推荐画幅" value={settings.autoPresetRatio} onChange={(value) => onToggleSetting('autoPresetRatio', value)} />
+    </ScrollView>}
   </View>;
 }
 
@@ -123,8 +124,9 @@ const styles = StyleSheet.create({
   thumb: { position: 'absolute', width: 14, height: 14, marginLeft: -7, borderRadius: 7, backgroundColor: colors.cream },
   value: { width: 44, textAlign: 'right', fontFamily: mono, fontSize: 10, color: colors.cream },
   landscapeValue: { width: 38, fontSize: 9 },
+  settingsScroll: { maxHeight: 162 },
   settingsList: { gap: 2 },
-  settingRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  settingRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
   settingCopy: { flex: 1, minWidth: 0 },
   settingTitle: { color: colors.cream, fontSize: 12 },
   settingHint: { color: colors.muted, fontSize: 9, marginTop: 3 },

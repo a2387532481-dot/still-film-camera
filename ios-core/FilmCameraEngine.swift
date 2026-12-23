@@ -46,7 +46,7 @@ struct FilmParams {
 }
 
 /// Absolute shader values. The UI maps Grain's 0...100% to 0...0.15 amplitude.
-struct FilmAdjustments: Equatable {
+struct FilmAdjustments: Codable, Equatable {
     var exposureOffset: Float
     var lutIntensity: Float
     var grainIntensity: Float
@@ -94,7 +94,9 @@ final class FilmCameraEngine: NSObject {
     private var currentCameraTexture: MTLTexture?
     private let identityLUTTexture: MTLTexture
     private var currentLUTTexture: MTLTexture
+    private var lutTextureCache: [String: MTLTexture] = [:]
     private let textureLock = NSLock()
+    private static let savedAdjustmentsKey = "savedAdjustmentsByCamera_v1"
 
     // MARK: - AVFoundation 对象
     private let captureSession = AVCaptureSession()
@@ -172,6 +174,7 @@ final class FilmCameraEngine: NSObject {
         }
 
         super.init()
+        loadSavedAdjustments()
 
         // 创建零拷贝纹理缓存
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
@@ -409,22 +412,16 @@ final class FilmCameraEngine: NSObject {
     }
 
     /// Atomically switch the LUT and effects while preserving independently selected framing.
-    func apply(preset: CameraPreset) {
-        var lutTexture = identityLUTTexture
-        if !preset.lutFileName.isEmpty {
-            do {
-                lutTexture = try CubeLUTParser.loadTexture(
-                    named: Self.lutResourceName(preset.lutFileName), device: device
-                )
-            } catch {
-                // A missing asset must not leave the previous preset's color transform active.
-                print("加载 LUT [\(preset.lutFileName)] 失败，使用恒等 LUT: \(error)")
-            }
-        }
+    func apply(preset: CameraPreset, respectPresetAspectRatio: Bool = false) {
+        let lutTexture = cachedLUTTexture(for: preset)
 
         textureLock.lock()
         currentLUTTexture = lutTexture
-        let effectiveRatio = aspectRatioOverride ?? preset.aspectRatio
+        if respectPresetAspectRatio {
+            let mapped = Self.supportedCaptureRatio(for: preset.aspectRatio)
+            aspectRatioOverride = mapped
+        }
+        let effectiveRatio = aspectRatioOverride ?? Self.supportedCaptureRatio(for: preset.aspectRatio)
         currentAspectRatio = effectiveRatio
         currentPresetID = preset.id
         let adjustments = adjustmentsByCamera[preset.id] ?? FilmAdjustments(preset: preset)
@@ -441,6 +438,48 @@ final class FilmCameraEngine: NSObject {
         }
         textureLock.unlock()
         notifyAspectRatioChange(effectiveRatio)
+    }
+
+    static func supportedCaptureRatio(for ratio: CameraPreset.AspectRatio) -> CameraPreset.AspectRatio {
+        ratio == .threeByTwo ? .fourByThree : ratio
+    }
+
+    private func cachedLUTTexture(for preset: CameraPreset) -> MTLTexture {
+        guard !preset.lutFileName.isEmpty else { return identityLUTTexture }
+        let key = Self.lutResourceName(preset.lutFileName)
+        textureLock.lock()
+        if let cached = lutTextureCache[key] {
+            textureLock.unlock()
+            return cached
+        }
+        textureLock.unlock()
+        do {
+            let loaded = try CubeLUTParser.loadTexture(named: key, device: device)
+            textureLock.lock()
+            lutTextureCache[key] = loaded
+            textureLock.unlock()
+            return loaded
+        } catch {
+            print("加载 LUT [\(preset.lutFileName)] 失败，使用恒等 LUT: \(error)")
+            return identityLUTTexture
+        }
+    }
+
+    private func loadSavedAdjustments() {
+        guard let data = UserDefaults.standard.data(forKey: Self.savedAdjustmentsKey),
+              let decoded = try? JSONDecoder().decode([String: FilmAdjustments].self, from: data) else {
+            return
+        }
+        textureLock.lock()
+        adjustmentsByCamera = decoded.mapValues { $0.clamped }
+        textureLock.unlock()
+    }
+
+    private func persistAdjustmentsLocked() {
+        let snapshot = adjustmentsByCamera
+        if let data = try? JSONEncoder().encode(snapshot) {
+            UserDefaults.standard.set(data, forKey: Self.savedAdjustmentsKey)
+        }
     }
 
     private static func lutResourceName(_ fileName: String) -> String {
@@ -460,6 +499,7 @@ final class FilmCameraEngine: NSObject {
         let safe = adjustments.clamped
         adjustmentsByCamera[preset.id] = safe
         if currentPresetID == preset.id { safe.apply(to: &storedParams) }
+        persistAdjustmentsLocked()
         textureLock.unlock()
     }
 
@@ -469,7 +509,182 @@ final class FilmCameraEngine: NSObject {
         if currentPresetID == preset.id {
             FilmAdjustments(preset: preset).apply(to: &storedParams)
         }
+        persistAdjustmentsLocked()
         textureLock.unlock()
+    }
+
+    /// Focus and expose at a normalized viewfinder point (0...1 in visible preview space).
+    /// When `lock` is true, locks focus & exposure after settling on the requested point.
+    func focusAndExpose(atNormalizedPoint point: CGPoint, lock: Bool, completion: ((Bool) -> Void)? = nil) {
+        let clampedX = min(max(point.x, 0.02), 0.98)
+        let clampedY = min(max(point.y, 0.02), 0.98)
+        sessionQueue.async { [weak self] in
+            guard let self,
+                  let input = self.captureSession.inputs.compactMap({ $0 as? AVCaptureDeviceInput }).first else {
+                DispatchQueue.main.async { completion?(false) }
+                return
+            }
+            let device = input.device
+            let isFront = device.position == .front
+            let sensorPoint: CGPoint
+            switch self.captureOrientation {
+            case .landscapeRight:
+                sensorPoint = CGPoint(x: isFront ? 1.0 - clampedX : clampedX, y: clampedY)
+            case .landscapeLeft:
+                sensorPoint = CGPoint(x: isFront ? clampedX : 1.0 - clampedX, y: 1.0 - clampedY)
+            default:
+                sensorPoint = CGPoint(x: clampedY, y: isFront ? clampedX : 1.0 - clampedX)
+            }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = sensorPoint
+                    if device.isFocusModeSupported(.autoFocus) {
+                        device.focusMode = .autoFocus
+                    }
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = sensorPoint
+                    if device.isExposureModeSupported(.autoExpose) {
+                        device.exposureMode = .autoExpose
+                    }
+                }
+                device.isSubjectAreaChangeMonitoringEnabled = !lock
+                device.unlockForConfiguration()
+                if lock {
+                    self.sessionQueue.asyncAfter(deadline: .now() + 0.35) { [weak device] in
+                        guard let device else { return }
+                        do {
+                            try device.lockForConfiguration()
+                            if device.isFocusModeSupported(.locked) { device.focusMode = .locked }
+                            if device.isExposureModeSupported(.locked) { device.exposureMode = .locked }
+                            device.unlockForConfiguration()
+                        } catch {}
+                    }
+                }
+                DispatchQueue.main.async { completion?(true) }
+            } catch {
+                DispatchQueue.main.async { completion?(false) }
+            }
+        }
+    }
+
+    /// Render any imported UIImage through the real Metal 33^3 3D LUT pipeline (for Darkroom editing).
+    func renderImportedImage(
+        _ image: UIImage,
+        preset: CameraPreset,
+        adjustments: FilmAdjustments,
+        maxEdge: CGFloat = 2048,
+        completion: @escaping (UIImage?) -> Void
+    ) {
+        let lutTexture = cachedLUTTexture(for: preset)
+        var params = FilmParams()
+        adjustments.apply(to: &params)
+        params.halationIntensity = min(max(preset.halationIntensity, 0), 1)
+        params.lightLeakIntensity = min(max(preset.lightLeakIntensity, 0), 1)
+        params.chromaticAberration = min(max(preset.chromaticAberration, 0), 1)
+        params.aspectScale = SIMD2<Float>(1, 1)
+        params.zoomScale = 1.0
+        params.panOffset = .zero
+        params.timeSeed = Float.random(in: 0...1000)
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self, let sourceTexture = self.texture(from: image, maxEdge: maxEdge) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            let width = sourceTexture.width
+            let height = sourceTexture.height
+            let outDesc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm,
+                width: width,
+                height: height,
+                mipmapped: false
+            )
+            outDesc.usage = [.renderTarget, .shaderRead]
+            outDesc.storageMode = .shared
+            guard let outputTexture = self.device.makeTexture(descriptor: outDesc),
+                  let commandBuffer = self.commandQueue.makeCommandBuffer(),
+                  let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: {
+                      let pass = MTLRenderPassDescriptor()
+                      pass.colorAttachments[0].texture = outputTexture
+                      pass.colorAttachments[0].loadAction = .clear
+                      pass.colorAttachments[0].storeAction = .store
+                      return pass
+                  }()) else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            var renderParams = params
+            encoder.setRenderPipelineState(self.pipelineState)
+            encoder.setVertexBytes(&renderParams, length: MemoryLayout<FilmParams>.stride, index: 0)
+            encoder.setFragmentBytes(&renderParams, length: MemoryLayout<FilmParams>.stride, index: 0)
+            encoder.setFragmentTexture(sourceTexture, index: 0)
+            encoder.setFragmentTexture(lutTexture, index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            encoder.endEncoding()
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+            let rendered = commandBuffer.status == .completed ? self.uiImage(from: outputTexture) : nil
+            DispatchQueue.main.async { completion(rendered) }
+        }
+    }
+
+    private func texture(from image: UIImage, maxEdge: CGFloat) -> MTLTexture? {
+        guard let cgImage = image.cgImage else { return nil }
+        let orientation = Self.cgOrientation(from: image.imageOrientation)
+        var ciImage = CIImage(cgImage: cgImage).oriented(orientation)
+        let extent = ciImage.extent
+        let longest = max(extent.width, extent.height)
+        if longest > maxEdge, longest > 0 {
+            let scale = maxEdge / longest
+            ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+        let integral = ciImage.extent.integral
+        let width = Int(integral.width)
+        let height = Int(integral.height)
+        guard width > 0, height > 0 else { return nil }
+        let shifted = integral.origin == .zero
+            ? ciImage
+            : ciImage.transformed(by: CGAffineTransform(translationX: -integral.origin.x, y: -integral.origin.y))
+
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descriptor.usage = [.shaderWrite, .shaderRead]
+        descriptor.storageMode = .private
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let commandBuffer = commandQueue.makeCommandBuffer() else {
+            return nil
+        }
+        let destination = CIRenderDestination(mtlTexture: texture, commandBuffer: commandBuffer)
+        destination.isFlipped = true
+        destination.colorSpace = nil
+        do {
+            _ = try ciContext.startTask(toRender: shifted, to: destination)
+        } catch {
+            return nil
+        }
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+        return commandBuffer.status == .completed ? texture : nil
+    }
+
+    private static func cgOrientation(from orientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch orientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
     }
 
     /// 拍照：复用同一套 Metal Shader 渲染高分辨率成片

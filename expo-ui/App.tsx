@@ -43,7 +43,7 @@ function FilmCamera() {
   const [flash, setFlash] = useState<FlashMode>('auto');
   const [wantsDate, setWantsDate] = useState(true);
   const [facing, setFacing] = useState<CameraType>('back');
-  const [settings, setSettings] = useState({ frontMirror: true, levelEnabled: false, locationEnabled: false });
+  const [settings, setSettings] = useState({ frontMirror: true, levelEnabled: false, locationEnabled: false, autoPresetRatio: true });
   const [latestLocation, setLatestLocation] = useState<Location.LocationObject | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -102,6 +102,10 @@ function FilmCamera() {
     if (captureLock.current) return;
     selectionHaptic();
     setPreset(next);
+    if (settings.autoPresetRatio) {
+      const mappedRatio: AspectRatio = next.aspectRatio === '3:2' ? '4:3' : next.aspectRatio;
+      setRatio(mappedRatio);
+    }
     setPickerVisible(false);
     setMessage(null);
   };
@@ -128,7 +132,7 @@ function FilmCamera() {
     }
   };
 
-  const toggleSetting = async (key: 'frontMirror' | 'levelEnabled' | 'locationEnabled', value: boolean) => {
+  const toggleSetting = async (key: 'frontMirror' | 'levelEnabled' | 'locationEnabled' | 'autoPresetRatio', value: boolean) => {
     if (key !== 'locationEnabled' || !value) {
       setSettings((current) => ({ ...current, [key]: value }));
       return;

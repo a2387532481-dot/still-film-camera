@@ -124,7 +124,6 @@ export function Viewfinder({
   const isInstant = preset.hasInstantFrame;
   const stageWidth = Math.max(1, bounds.width - 16);
   const stageHeight = Math.max(1, bounds.height - (landscape ? 16 : 24));
-  const [transitionVeil] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!bounds.width || !bounds.height) return;
     const targetRatio = ratioValue(ratio, frameOrientation);
@@ -139,15 +138,13 @@ export function Viewfinder({
       frameHeight.setValue(targetHeight);
       return;
     }
-    transitionVeil.setValue(0.28);
     const animation = Animated.parallel([
-      Animated.timing(frameWidth, { toValue: targetWidth, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-      Animated.timing(frameHeight, { toValue: targetHeight, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-      Animated.timing(transitionVeil, { toValue: 0, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+      Animated.timing(frameWidth, { toValue: targetWidth, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
+      Animated.timing(frameHeight, { toValue: targetHeight, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [ratio, frameOrientation, bounds, stageWidth, stageHeight, frameWidth, frameHeight, transitionVeil, landscape, isInstant]);
+  }, [ratio, frameOrientation, bounds, stageWidth, stageHeight, frameWidth, frameHeight, landscape, isInstant]);
 
   const instantSide = Math.round(Math.max(10, Math.min(26, (bounds.width || 300) * 0.064)));
   const instantBottom = Math.round(Math.max(36, Math.min(72, (bounds.height || 400) * 0.145)));
@@ -166,7 +163,6 @@ export function Viewfinder({
           {live && !paused && <CameraView key={facing} ref={cameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash} mode="picture" mirror={facing === 'front' && frontMirror} mute onCameraReady={onReady} onMountError={(event) => onError(event.message)} />}
         </Animated.View>
         {live && <FilmLook preset={preset} adjustments={adjustments} dateStamp={isInstant ? undefined : dateStamp} framing />}
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: transitionVeil }]} />
         {levelEnabled && live && !paused && <LevelIndicator />}
         {(framing.zoom > 1.01 || gridVisible) && <Brightline zoom={framing.zoom} grid={gridVisible} size={frameSize.current} />}
         <Pressable accessibilityRole="button" accessibilityLabel="更多设置" onPress={() => { onAdvancedToggle?.(); }} style={styles.moreButton}>
