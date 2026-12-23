@@ -18,15 +18,15 @@ export function sourceLook(preset: FilmPreset, adjustments: FilmAdjustments): Vi
   const brightness = preset.id === 'gr3-neg'
     ? baseBrightness * (1 + 0.02 * adjustments.lutIntensity)
     : preset.id === 'lumix-l'
-    ? baseBrightness * (1 + 0.04 * adjustments.lutIntensity)
+    ? baseBrightness * (1 + 0.01 * adjustments.lutIntensity)
     : baseBrightness;
   const contrast = preset.id === 'fuji-nc' ? 1 + 0.16 * adjustments.lutIntensity
     : preset.id === 'gr3-neg' ? 1 + 0.24 * adjustments.lutIntensity
-    : preset.id === 'lumix-l' ? 1 + 0.10 * adjustments.lutIntensity
+    : preset.id === 'lumix-l' ? 1 + 0.16 * adjustments.lutIntensity
     : preset.id === 'd-classic' || preset.id === 'inst-p' ? 1 - 0.10 * adjustments.lutIntensity
     : preset.id === 'ccd-r' ? 1 + 0.08 * adjustments.lutIntensity
     : 1;
-  const saturate = preset.id === 'lumix-l' ? 1 + 0.28 * adjustments.lutIntensity
+  const saturate = preset.id === 'lumix-l' ? 1 + 0.26 * adjustments.lutIntensity
     : preset.id === 'gr3-neg' ? 1 + 0.08 * adjustments.lutIntensity
     : 1;
   // RN Web 0.21 forwards filter as CSS; native accepts the structured form.

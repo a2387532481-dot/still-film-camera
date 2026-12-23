@@ -63,9 +63,9 @@ struct CameraPreset: Codable, Equatable, Identifiable {
         ),
         CameraPreset(
             id: "ccd-r", name: "CCD-R", subtitle: "清透便携数码",
-            lutFileName: "CCD-R.cube", lutIntensity: 0.90, grainIntensity: 0.018,
-            halationIntensity: 0.04, lightLeakIntensity: 0.0, chromaticAberration: 0.30,
-            vignetteStrength: 0.15, exposureOffset: 0.08,
+            lutFileName: "CCD-R.cube", lutIntensity: 0.88, grainIntensity: 0.018,
+            halationIntensity: 0.04, lightLeakIntensity: 0.0, chromaticAberration: 0.24,
+            vignetteStrength: 0.14, exposureOffset: 0.04,
             aspectRatio: .fourByThree, supportsDateStamp: false, hasInstantFrame: false
         ),
         CameraPreset(
@@ -85,8 +85,8 @@ struct CameraPreset: Codable, Equatable, Identifiable {
         CameraPreset(
             id: "lumix-l", name: "Lumix L", subtitle: "松下电影色彩",
             lutFileName: "LumixL.cube", lutIntensity: 0.95, grainIntensity: 0.014,
-            halationIntensity: 0.12, lightLeakIntensity: 0.0, chromaticAberration: 0.04,
-            vignetteStrength: 0.10, exposureOffset: 0.04,
+            halationIntensity: 0.05, lightLeakIntensity: 0.0, chromaticAberration: 0.04,
+            vignetteStrength: 0.12, exposureOffset: 0.0,
             aspectRatio: .sixteenByNine, supportsDateStamp: false, hasInstantFrame: false
         ),
         CameraPreset(

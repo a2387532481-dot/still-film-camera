@@ -72,10 +72,10 @@ export const filmStyles: Record<string, { tint: string; tintOpacity: number; sha
   cpm35: { tint: '#e8a035', tintOpacity: 0.24, shadow: '#6b351c', shadowOpacity: 0.14, highlight: '#fff0c8', highlightOpacity: 0.10, accent: '#cdbb8b', cardColor: '#35362c' },
   'fuji-nc': { tint: '#3c5a63', tintOpacity: 0.11, shadow: '#1b2022', shadowOpacity: 0.13, highlight: '#f7efe3', highlightOpacity: 0.07, accent: '#b5bdc6', cardColor: '#2c3239' },
   'd-classic': { tint: '#d8c2b8', tintOpacity: 0.22, shadow: '#c98c84', shadowOpacity: 0.22, highlight: '#f3d8c8', highlightOpacity: 0.10, accent: '#c3b5a1', cardColor: '#39312f' },
-  'ccd-r': { tint: '#4aa8e0', tintOpacity: 0.22, shadow: '#2d668c', shadowOpacity: 0.10, highlight: '#dceeff', highlightOpacity: 0.12, accent: '#a9b3b8', cardColor: '#2a353b' },
+  'ccd-r': { tint: '#7cc4e8', tintOpacity: 0.11, shadow: '#264458', shadowOpacity: 0.06, highlight: '#eef6fc', highlightOpacity: 0.12, accent: '#a9b3b8', cardColor: '#2a353b' },
   '135-half': { tint: '#d45a1c', tintOpacity: 0.28, shadow: '#4a1b12', shadowOpacity: 0.24, highlight: '#edb06a', highlightOpacity: 0.08, accent: '#b4b998', cardColor: '#38372b', leak: '#ff4a18' },
   'gr3-neg': { tint: '#b58d67', tintOpacity: 0.09, shadow: '#1c1612', shadowOpacity: 0.14, highlight: '#f2f9fc', highlightOpacity: 0.18, accent: '#4d8ef7', cardColor: '#1f252d' },
-  'lumix-l': { tint: '#4cb5cf', tintOpacity: 0.12, shadow: '#0d3e4f', shadowOpacity: 0.14, highlight: '#fff3e2', highlightOpacity: 0.19, accent: '#56b8d1', cardColor: '#1f2b30' },
+  'lumix-l': { tint: '#4cb5cf', tintOpacity: 0.08, shadow: '#092b38', shadowOpacity: 0.12, highlight: '#fff6eb', highlightOpacity: 0.10, accent: '#56b8d1', cardColor: '#1f2b30' },
   'inst-p': { tint: '#d9d3a8', tintOpacity: 0.24, shadow: '#263a35', shadowOpacity: 0.20, highlight: '#f7efd9', highlightOpacity: 0.14, accent: '#f5f4ef', cardColor: '#33322c' },
 };
 

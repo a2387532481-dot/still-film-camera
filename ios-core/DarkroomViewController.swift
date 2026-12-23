@@ -1,6 +1,8 @@
+import CoreLocation
 import Photos
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Shared post-processing composer for date stamp and instant-film paper frame.
 enum PhotoFinishComposer {
@@ -61,6 +63,38 @@ enum PhotoFinishComposer {
                 let textSize = (dateText as NSString).size(withAttributes: attributes)
                 let y = photoRect.maxY + (bottom - textSize.height) * 0.5
                 (dateText as NSString).draw(at: CGPoint(x: side, y: y), withAttributes: attributes)
+            }
+        }
+    }
+
+    /// Save full-resolution image as high-quality JPEG (0.96) directly via PHAssetCreationRequest
+    /// to avoid iOS's aggressive default UIImage re-compression.
+    static func saveToLibrary(
+        _ image: UIImage,
+        location: CLLocation? = nil,
+        completion: @escaping (_ success: Bool, _ permissionDenied: Bool) -> Void
+    ) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async { completion(false, true) }
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let jpegData = image.jpegData(compressionQuality: 0.96)
+                PHPhotoLibrary.shared().performChanges({
+                    if let jpegData {
+                        let request = PHAssetCreationRequest.forAsset()
+                        let options = PHAssetResourceCreationOptions()
+                        options.uniformTypeIdentifier = UTType.jpeg.identifier
+                        request.addResource(with: .photo, data: jpegData, options: options)
+                        if let location { request.location = location }
+                    } else {
+                        let request = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                        if let location { request.location = location }
+                    }
+                }) { success, _ in
+                    DispatchQueue.main.async { completion(success, false) }
+                }
             }
         }
     }
@@ -307,10 +341,35 @@ final class DarkroomViewController: UIViewController, UICollectionViewDataSource
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else {
+        guard let provider = results.first?.itemProvider else { return }
+        spinner.startAnimating()
+        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
+                let loadedImage: UIImage? = {
+                    guard let url, let data = try? Data(contentsOf: url) else { return nil }
+                    return UIImage(data: data)
+                }()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let loadedImage {
+                        self.sourceImage = loadedImage
+                        self.renderPreview()
+                    } else {
+                        self.loadFallbackImage(from: provider)
+                    }
+                }
+            }
+        } else {
+            loadFallbackImage(from: provider)
+        }
+    }
+
+    private func loadFallbackImage(from provider: NSItemProvider) {
+        guard provider.canLoadObject(ofClass: UIImage.self) else {
+            spinner.stopAnimating()
+            showToast("读取照片失败")
             return
         }
-        spinner.startAnimating()
         provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -342,7 +401,7 @@ final class DarkroomViewController: UIViewController, UICollectionViewDataSource
         let preset = currentPreset
         let adjustments = engine.adjustments(for: preset)
         let stamp = effectiveDateEnabled ? PhotoFinishComposer.dateStampText() : nil
-        engine.renderImportedImage(sourceImage, preset: preset, adjustments: adjustments, maxEdge: 3200) { [weak self] rendered in
+        engine.renderImportedImage(sourceImage, preset: preset, adjustments: adjustments, maxEdge: nil) { [weak self] rendered in
             guard let self else { return }
             guard let rendered else {
                 self.spinner.stopAnimating()
@@ -351,23 +410,18 @@ final class DarkroomViewController: UIViewController, UICollectionViewDataSource
                 return
             }
             let finished = PhotoFinishComposer.finish(image: rendered, preset: preset, dateText: stamp)
-            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-                guard status == .authorized || status == .limited else {
-                    DispatchQueue.main.async {
-                        self.spinner.stopAnimating()
-                        self.saveButton.isEnabled = true
-                        self.showToast("保存失败，请检查相册权限")
-                    }
-                    return
-                }
-                PHPhotoLibrary.shared().performChanges({
-                    PHAssetChangeRequest.creationRequestForAsset(from: finished)
-                }) { success, _ in
-                    DispatchQueue.main.async {
-                        self.spinner.stopAnimating()
-                        self.saveButton.isEnabled = true
-                        self.showToast(success ? "已保存高清成片到相册" : "保存失败，请重试")
-                    }
+            let pixelW = Int((finished.size.width * finished.scale).rounded())
+            let pixelH = Int((finished.size.height * finished.scale).rounded())
+            PhotoFinishComposer.saveToLibrary(finished) { [weak self] success, permissionDenied in
+                guard let self else { return }
+                self.spinner.stopAnimating()
+                self.saveButton.isEnabled = true
+                if permissionDenied {
+                    self.showToast("保存失败，请检查相册权限")
+                } else if success {
+                    self.showToast("已保存原尺寸成片 \(pixelW)×\(pixelH)")
+                } else {
+                    self.showToast("保存失败，请重试")
                 }
             }
         }

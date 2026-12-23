@@ -1446,26 +1446,15 @@ final class CameraViewController: UIViewController, UIGestureRecognizerDelegate,
     }
 
     private func saveImageToLibrary(_ image: UIImage) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
-            guard status == .authorized || status == .limited else {
-                DispatchQueue.main.async { self?.showToast("保存失败，请检查相册权限") }
-                return
+        let captureLocation = locationEnabled ? latestLocation : nil
+        PhotoFinishComposer.saveToLibrary(image, location: captureLocation) { [weak self] success, permissionDenied in
+            if permissionDenied {
+                self?.showToast("保存失败，请检查相册权限")
+            } else if success {
+                self?.showToast(captureLocation != nil ? "已保存到相册（含位置）" : "已保存到相册")
+            } else {
+                self?.showToast("保存失败，请检查相册权限")
             }
-            PHPhotoLibrary.shared().performChanges({ [weak self] in
-                let request = PHAssetChangeRequest.creationRequestForAsset(from: image)
-                if self?.locationEnabled == true, let location = self?.latestLocation {
-                    request.location = location
-                }
-            }, completionHandler: { [weak self] success, _ in
-                DispatchQueue.main.async {
-                    if success {
-                        let withLocation = self?.locationEnabled == true && self?.latestLocation != nil
-                        self?.showToast(withLocation ? "已保存到相册（含位置）" : "已保存到相册")
-                        return
-                    }
-                    self?.showToast(success ? "已保存到相册" : "保存失败，请检查相册权限")
-                }
-            })
         }
     }
 

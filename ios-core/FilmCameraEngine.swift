@@ -570,11 +570,12 @@ final class FilmCameraEngine: NSObject {
     }
 
     /// Render any imported UIImage through the real Metal 33^3 3D LUT pipeline (for Darkroom editing).
+    /// Pass `maxEdge: nil` to preserve full original pixel resolution (clamped only by safe GPU texture limit).
     func renderImportedImage(
         _ image: UIImage,
         preset: CameraPreset,
         adjustments: FilmAdjustments,
-        maxEdge: CGFloat = 2048,
+        maxEdge: CGFloat? = nil,
         completion: @escaping (UIImage?) -> Void
     ) {
         let lutTexture = cachedLUTTexture(for: preset)
@@ -630,14 +631,16 @@ final class FilmCameraEngine: NSObject {
         }
     }
 
-    private func texture(from image: UIImage, maxEdge: CGFloat) -> MTLTexture? {
+    private func texture(from image: UIImage, maxEdge: CGFloat?) -> MTLTexture? {
         guard let cgImage = image.cgImage else { return nil }
         let orientation = Self.cgOrientation(from: image.imageOrientation)
         var ciImage = CIImage(cgImage: cgImage).oriented(orientation)
         let extent = ciImage.extent
         let longest = max(extent.width, extent.height)
-        if longest > maxEdge, longest > 0 {
-            let scale = maxEdge / longest
+        let safeLimit: CGFloat = 8192
+        let limit = maxEdge.map { min($0, safeLimit) } ?? safeLimit
+        if longest > limit, longest > 0 {
+            let scale = limit / longest
             ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         }
         let integral = ciImage.extent.integral
